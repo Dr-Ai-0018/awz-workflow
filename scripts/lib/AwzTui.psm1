@@ -148,6 +148,20 @@ function Limit-AwzDisplayText {
     return "$result…"
 }
 
+function ConvertTo-AwzSafeText {
+    param([object]$Text)
+
+    $value = [string]$Text
+    $value = [regex]::Replace($value, '[\x00-\x1F\x7F-\x9F]', {
+        param($match)
+        '<U+{0:X4}>' -f [int][char]$match.Value
+    })
+    return [regex]::Replace($value, '[\u202A-\u202E\u2066-\u2069]', {
+        param($match)
+        '<U+{0:X4}>' -f [int][char]$match.Value
+    })
+}
+
 function Pad-AwzDisplayText {
     param(
         [string]$Text,
@@ -370,7 +384,7 @@ function Read-AwzTuiText {
             "",
             $Hint
         )
-        $footer = if ($AllowBack) { "在面板下方输入；B 返回；Q 退出" } else { "在面板下方输入；输入 Q 取消" }
+        $footer = if ($AllowBack) { "在面板下方输入；:back 返回；:cancel 取消；:help 帮助" } else { "在面板下方输入；:cancel 取消；:help 帮助" }
         Show-AwzTuiFrame -Title $Title -Subtitle "稳定输入模式：不逐键重绘终端" -Content $content -Step $Step -Footer $footer
 
         $input = Read-AwzTuiInput $Label
@@ -378,18 +392,18 @@ function Read-AwzTuiText {
             if ($ExitOnQuit) { return "__AWZ_EXIT__" }
             return $null
         }
-        if ($input -match '^[qQ]$') {
+        if ($input.Trim() -eq ":cancel") {
             if ($ExitOnQuit) { return "__AWZ_EXIT__" }
             return $null
         }
-        if ($AllowBack -and $input -match '^[bB]$') {
+        if ($AllowBack -and $input.Trim() -eq ":back") {
             return "__AWZ_BACK__"
         }
-        if ($input -match '^[hH?]$') {
+        if ($input.Trim() -eq ":help") {
             Show-AwzTuiFrame -Title "$Title · 帮助" -Subtitle "输入提示" -Content @(
                 "输入完整路径或文本后按 Enter 确认。",
                 "留空时使用默认值（如果页面提供默认值）。",
-                "B 返回；Q 退出；H 或 ? 再次查看帮助。"
+                ":back 返回；:cancel 取消；:help 再次查看帮助。"
             ) -Step $Step -Footer "按 Enter 返回输入"
             $rawHelpChoice = Read-AwzTuiInput "按 Enter 返回输入"
             if ($null -eq $rawHelpChoice) {
@@ -397,8 +411,8 @@ function Read-AwzTuiText {
                 return $null
             }
             $helpChoice = $rawHelpChoice.Trim()
-            if ($helpChoice -match '^[qQ]$' -and $ExitOnQuit) { return "__AWZ_EXIT__" }
-            if ($helpChoice -match '^[bB]$' -and $AllowBack) { return "__AWZ_BACK__" }
+            if ($helpChoice -eq ":cancel" -and $ExitOnQuit) { return "__AWZ_EXIT__" }
+            if ($helpChoice -eq ":back" -and $AllowBack) { return "__AWZ_BACK__" }
             continue
         }
         if ($input) {
@@ -427,7 +441,7 @@ function Show-AwzTuiPreview {
         "项目   $Project",
         "模式   $SelectedMode     刷新 AWZ 文件   $Refresh",
         "",
-        "完整 DryRun 输出已在上一页展示并停留 3 秒，可用终端原生滚动回看。",
+        "完整 DryRun 输出已在上一页展示；日志会一直保留到你明确继续，可用终端原生滚动回看。",
         "确认无误后输入 A 应用，B 返回上一步，Q 退出。"
     )
     Show-AwzTuiFrame -Title "检查变更计划" -Subtitle "预览已通过；执行前请检查完整输出" -Content $content -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行" -Footer "A 应用；B 返回上一步；H 帮助；Q 退出"
@@ -467,39 +481,47 @@ function Show-AwzTuiLog {
         [string]$Title,
         [string]$Subtitle,
         [string[]]$Lines,
-        [string]$Step,
-        [int]$PauseSeconds = 3
+        [string]$Step
     )
 
     $content = @(
         "已记录 $($Lines.Count) 行输出。",
-        "日志会保留 $PauseSeconds 秒，随后进入下一阶段。",
+        "日志将一直保留，直到你明确选择继续、返回或退出。",
         ""
     )
     Show-AwzTuiFrame -Title $Title -Subtitle $Subtitle -Content $content -Step $Step -Footer "日志展示中；请勿关闭终端"
-    Write-Host ""
-    Write-Host "── ACTIVITY LOG ─────────────────────────────────────────────────────────────" -ForegroundColor Cyan
-    foreach ($line in $Lines) {
-        if ($line -match '^(Wrote|Created|Ran|DryRun: preview complete)') {
-            Write-Host $line -ForegroundColor Green
+    $pageSize = 24
+    $page = 0
+    $pageCount = [Math]::Max(1, [Math]::Ceiling(@($Lines).Count / $pageSize))
+    while ($true) {
+        $start = $page * $pageSize
+        $end = [Math]::Min(@($Lines).Count, $start + $pageSize)
+        Write-Host ""
+        Write-Host "── ACTIVITY LOG  [$($page + 1)/$pageCount] ─────────────────────────────────────" -ForegroundColor Cyan
+        for ($index = $start; $index -lt $end; $index++) {
+            $safeLine = ConvertTo-AwzSafeText $Lines[$index]
+            if ($safeLine -match '^(Wrote|Created|Ran|DryRun: preview complete)') { Write-Host $safeLine -ForegroundColor Green }
+            elseif ($safeLine -match '^(DryRun:|WARNING:|Warning:)') { Write-Host $safeLine -ForegroundColor Yellow }
+            elseif ($safeLine -match '(?i)error|refused|failed') { Write-Host $safeLine -ForegroundColor Red }
+            else { Write-Host $safeLine }
         }
-        elseif ($line -match '^(DryRun:|WARNING:|Warning:)') {
-            Write-Host $line -ForegroundColor Yellow
-        }
-        elseif ($line -match '(?i)error|refused|failed') {
-            Write-Host $line -ForegroundColor Red
-        }
-        else {
-            Write-Host $line
+        Write-Host "────────────────────────────────────────────────────────────────────────────" -ForegroundColor Cyan
+        $prompt = if ($page -lt ($pageCount - 1)) { "按 Enter/N 下一页，P 上一页，B 返回，Q 退出" } else { "按 Enter 继续，P 上一页，B 返回，Q 退出" }
+        $choice = Read-AwzTuiInput $prompt
+        if ($null -eq $choice) { return "__AWZ_EXIT__" }
+        switch -Regex ($choice.Trim()) {
+            '^[bB]$' { return "__AWZ_BACK__" }
+            '^[qQ]$' { return "__AWZ_EXIT__" }
+            '^[pP]$' { if ($page -gt 0) { $page-- }; continue }
+            '^[nN]$' { if ($page -lt ($pageCount - 1)) { $page++; continue }; return "__AWZ_CONTINUE__" }
+            default { if ($page -lt ($pageCount - 1)) { $page++; continue }; return "__AWZ_CONTINUE__" }
         }
     }
-    Write-Host "────────────────────────────────────────────────────────────────────────────" -ForegroundColor Cyan
-    Write-Host "将在 $PauseSeconds 秒后继续…" -ForegroundColor DarkGray
-    Start-Sleep -Seconds $PauseSeconds
 }
 
 Export-ModuleMember -Function @(
     "New-AwzTuiFrame",
+    "ConvertTo-AwzSafeText",
     "Show-AwzTuiFrame",
     "Read-AwzTuiInput",
     "Select-AwzTuiOption",
