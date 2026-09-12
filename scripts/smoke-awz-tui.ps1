@@ -9,6 +9,7 @@ $tempRoot = Join-Path $root "temp"
 $tui = Join-Path $PSScriptRoot "awz.ps1"
 $batchTui = Join-Path $PSScriptRoot "awz.bat"
 $tuiModule = Join-Path $PSScriptRoot "lib/AwzTui.psm1"
+$sessionModule = Join-Path $PSScriptRoot "lib/AwzSession.psm1"
 $referenceCli = Join-Path $PSScriptRoot "reference-library.ps1"
 $refreshCli = Join-Path $PSScriptRoot "refresh-project.ps1"
 $dryRunPath = Join-Path $root ("temp/smoke-tui-dryrun-" + [guid]::NewGuid().ToString("N"))
@@ -43,6 +44,7 @@ try {
 
     $tuiSource = Get-Content -LiteralPath $tui -Raw
     $tuiModuleSource = Get-Content -LiteralPath $tuiModule -Raw
+    $sessionSource = Get-Content -LiteralPath $sessionModule -Raw
     Assert-True $tuiModuleSource.Contains("Read-Host") "Terminal wizard must use native line editing for text input"
     Assert-True (-not $tuiModuleSource.Contains("[Console]::ReadKey")) "Terminal wizard must not redraw the full screen for every keypress"
     Assert-True $tuiModuleSource.Contains("function Show-AwzTuiLog") "Terminal wizard must retain a dedicated activity-log view"
@@ -60,6 +62,8 @@ try {
     Assert-True (-not $tuiSource.Contains('停留 3 秒')) "Preview copy must not claim timed log dismissal"
     Assert-True (($tuiSource.Split('*>&1').Count - 1) -ge 2) "Initialization wizard must capture every DryRun and apply output stream"
     Assert-True $tuiSource.Contains("function Invoke-AwzJsonCommand") "Control center must consume structured command results"
+    Assert-True $sessionSource.Contains("function New-AwzSessionState") "P2 session state module is missing"
+    Assert-True $sessionSource.Contains("function Resolve-AwzCoreInvocation") "P2 core adapter boundary is missing"
     Assert-True $tuiSource.Contains("function Invoke-ReferenceBrowser") "Control center is missing the Reference Library browser"
     Assert-True $tuiSource.Contains("function Invoke-ReferenceAdd") "Control center is missing the Reference add flow"
     Assert-True $tuiSource.Contains("function Invoke-ReferenceCheckUpdate") "Control center is missing the Reference update check flow"
@@ -175,6 +179,26 @@ try {
         try { Invoke-AwzJsonCommand -ScriptPath $blockedJsonCommand -Arguments @(); "unexpected-success" } catch { $_.Exception.Message }
     }
     Assert-True ($blockedJsonError -eq "fixture blocker") "Non-zero structured results must preserve blockers"
+
+    $sessionContract = & {
+        Import-Module $sessionModule -Force
+        $state = New-AwzSessionState -ReferenceRoot "E:\Smoke\references"
+        Set-AwzSessionRoute -State $state -Route "REFERENCE" -Push | Out-Null
+        Set-AwzSessionDraft -State $state -Target "E:\Smoke\project" -Project "Smoke" -LicenseOwner "Owner" -Mode "New" -Refresh $false | Out-Null
+        $request = New-AwzSessionRequest -State $state
+        $allowed = Resolve-AwzCoreInvocation -ScriptPath $referenceCli -Arguments @("list") -AllowedScriptPaths @($referenceCli)
+        [pscustomobject]@{
+            Route = $state.Route
+            BackStack = $state.BackStack.Count
+            Draft = $state.Draft.Project
+            RequestId = [bool]$request.RequestId
+            Scope = [bool]$request.ScopeFingerprint
+            Operation = $allowed.Operation
+        }
+    }
+    Assert-True ($sessionContract.Route -eq "REFERENCE" -and $sessionContract.BackStack -eq 1) "Session route/back stack contract changed"
+    Assert-True ($sessionContract.Draft -eq "Smoke" -and $sessionContract.RequestId -and $sessionContract.Scope) "Session draft/request scope contract changed"
+    Assert-True ($sessionContract.Operation -eq "reference.list") "Core adapter did not resolve the allowlisted action"
 
     $applyDecision = & $tuiRuntime {
         function Read-AwzTuiInput { param([string]$Prompt) "A" }

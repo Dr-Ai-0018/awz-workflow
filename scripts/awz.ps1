@@ -16,6 +16,8 @@
 $ErrorActionPreference = "Stop"
 $tuiModule = Join-Path $PSScriptRoot "lib/AwzTui.psm1"
 Import-Module $tuiModule -Force -ErrorAction Stop
+$sessionModule = Join-Path $PSScriptRoot "lib/AwzSession.psm1"
+Import-Module $sessionModule -Force -ErrorAction Stop
 
 function Show-Usage {
     @"
