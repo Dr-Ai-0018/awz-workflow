@@ -1,5 +1,5 @@
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot "AwzSession.psm1") -Force
+Import-Module (Join-Path $PSScriptRoot "AwzSession.psm1")
 
 function Assert-AwzContractObject {
     param($Value, [string[]]$Fields, [string]$Label)
@@ -81,8 +81,9 @@ function Invoke-AwzCoreProcess {
 function Invoke-AwzCoreCommand {
     param(
         [Parameter(Mandatory)] [string]$ScriptPath,
-        [Parameter(Mandatory)] [string[]]$Arguments,
-        [int[]]$AcceptedExitCodes = @(0)
+        [Parameter(Mandatory)] [AllowEmptyString()] [string[]]$Arguments,
+        [int[]]$AcceptedExitCodes = @(0),
+        [pscustomobject]$SessionState
     )
 
     # The caller cannot extend the executable allowlist or supply a shell command.
@@ -91,11 +92,15 @@ function Invoke-AwzCoreCommand {
     $invocation = Resolve-AwzCoreInvocation -ScriptPath $ScriptPath -Arguments $Arguments -AllowedScriptPaths $allowed
     if ($null -eq $invocation) { throw "Unsupported AWZ core script: $ScriptPath" }
     if (-not (Test-Path -LiteralPath $invocation.ScriptPath -PathType Leaf)) { throw "AWZ command not found: $ScriptPath" }
+    $request = if ($null -ne $SessionState) { Start-AwzSessionInvocation -State $SessionState -Invocation $invocation } else { $null }
     $process = Invoke-AwzCoreProcess $invocation
     if ([string]::IsNullOrWhiteSpace($process.Text)) { throw "AWZ command returned no structured output." }
     try { $result = ConvertFrom-Json -InputObject $process.Text -ErrorAction Stop }
     catch { throw "AWZ command returned invalid JSON." }
     Assert-AwzCoreResult -Result $result -Invocation $invocation -ExitCode $process.ExitCode
+    if ($null -ne $SessionState) {
+        Complete-AwzSessionInvocation -State $SessionState -Invocation $invocation -Request $request -Result $result -Accepted ($process.ExitCode -in $AcceptedExitCodes)
+    }
     if ($process.ExitCode -notin $AcceptedExitCodes) {
         # Preserve a valid partial receipt on the error for callers and recovery.
         $reason = @($result.blockedBy) -join "; "

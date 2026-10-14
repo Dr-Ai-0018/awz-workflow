@@ -9,6 +9,8 @@ function Get-AwzSessionScopeFingerprint {
     $payload = [ordered]@{
         target = if ($TargetPath) { [System.IO.Path]::GetFullPath($TargetPath) } else { "" }
         referenceRoot = if ($ReferenceRoot) { [System.IO.Path]::GetFullPath($ReferenceRoot) } else { "" }
+        configDirectory = [string]$env:AWZ_CONFIG_DIR
+        referenceRootOverride = [string]$env:AWZ_REFERENCE_ROOT
     }
     $json = $payload | ConvertTo-Json -Compress
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
@@ -49,6 +51,7 @@ function New-AwzSessionState {
             Refresh = $false
         }
         ActivePlan = $null
+        LastResult = $null
         RequestId = [guid]::NewGuid().ToString()
         ScopeFingerprint = $scope
     }
@@ -109,14 +112,40 @@ function Set-AwzSessionProjectContext {
     $State.ProjectContext.TargetPath = $TargetPath
     $State.ProjectContext.ProjectName = $ProjectName
     $State.ProjectContext.Mode = $Mode
-    $State.ScopeFingerprint = Get-AwzSessionScopeFingerprint -TargetPath $TargetPath -ReferenceRoot $State.LibraryContext.ReferenceRoot
-    $State.RequestId = [guid]::NewGuid().ToString()
+    Update-AwzSessionScope -State $State
     return $State
+}
+
+function Set-AwzSessionLibraryContext {
+    param([Parameter(Mandatory)] [pscustomobject]$State, [string]$ReferenceRoot)
+    $State.LibraryContext.ReferenceRoot = $ReferenceRoot
+    Update-AwzSessionScope -State $State
+    return $State
+}
+
+function Set-AwzSessionPlanStale {
+    param([Parameter(Mandatory)] [pscustomobject]$State)
+    if ($null -ne $State.ActivePlan -and $State.ActivePlan.Status -in @("ready", "blocked")) {
+        $State.ActivePlan.Status = "stale"
+    }
+}
+
+function Update-AwzSessionScope {
+    param([Parameter(Mandatory)] [pscustomobject]$State)
+    $scope = Get-AwzSessionScopeFingerprint -TargetPath $State.ProjectContext.TargetPath -ReferenceRoot $State.LibraryContext.ReferenceRoot
+    if ($scope -cne $State.ScopeFingerprint) {
+        Set-AwzSessionPlanStale -State $State
+        $State.LastResult = $null
+        $State.ScopeFingerprint = $scope
+        $State.RequestId = [guid]::NewGuid().ToString()
+    }
 }
 
 function New-AwzSessionRequest {
     param([Parameter(Mandatory)] [pscustomobject]$State)
 
+    Update-AwzSessionScope -State $State
+    $State.RequestId = [guid]::NewGuid().ToString()
     return [pscustomobject]@{
         RequestId = $State.RequestId
         ScopeFingerprint = $State.ScopeFingerprint
@@ -130,7 +159,72 @@ function Test-AwzSessionResultScope {
         [Parameter(Mandatory)] [string]$ScopeFingerprint
     )
 
-    return ($State.RequestId -eq $RequestId -and $State.ScopeFingerprint -eq $ScopeFingerprint)
+    Update-AwzSessionScope -State $State
+    return ($State.RequestId -ceq $RequestId -and $State.ScopeFingerprint -ceq $ScopeFingerprint)
+}
+
+function Get-AwzSessionInvocationKey {
+    param([Parameter(Mandatory)] $Invocation)
+    $parameters = [System.Collections.Generic.List[string]]::new()
+    for ($index = 0; $index -lt $Invocation.Arguments.Count; $index++) {
+        $argument = $Invocation.Arguments[$index]
+        if ($argument -ceq "--dry-run") { continue }
+        if ($argument -ceq "--plan-hash") { $index++; continue }
+        $parameters.Add($argument)
+    }
+    # This is request identity, never a replacement for the core's planHash.
+    return ([ordered]@{ script = $Invocation.ScriptPath; operation = $Invocation.Operation; arguments = $parameters.ToArray() } | ConvertTo-Json -Compress)
+}
+
+function Start-AwzSessionInvocation {
+    param([Parameter(Mandatory)] [pscustomobject]$State, [Parameter(Mandatory)] $Invocation)
+    if ($Invocation.TargetPath) {
+        Set-AwzSessionProjectContext -State $State -TargetPath $Invocation.TargetPath -ProjectName $State.ProjectContext.ProjectName -Mode $State.ProjectContext.Mode | Out-Null
+    }
+    Update-AwzSessionScope -State $State
+    if ($Invocation.DryRun) { Set-AwzSessionPlanStale -State $State }
+    if ($Invocation.Writable -and -not $Invocation.DryRun) {
+        $plan = $State.ActivePlan
+        if ($null -eq $plan) { throw "AWZ apply requires a session DryRun preview." }
+        if ($plan.ScopeFingerprint -cne $State.ScopeFingerprint -or $plan.InvocationKey -cne (Get-AwzSessionInvocationKey $Invocation)) {
+            Set-AwzSessionPlanStale -State $State
+            throw "AWZ plan is stale; scope or parameters changed. Run DryRun again."
+        }
+        if ($plan.Status -cne "ready") { throw "AWZ plan is $($plan.Status); run DryRun again." }
+        if ($plan.PlanHash -cne $Invocation.PlanHash) {
+            Set-AwzSessionPlanStale -State $State
+            throw "AWZ plan is stale; planHash does not match the session preview."
+        }
+        # Consume before dispatch: failure or unknown outcome cannot enable replay.
+        $plan.Status = "consumed"
+    }
+    return New-AwzSessionRequest -State $State
+}
+
+function Complete-AwzSessionInvocation {
+    param([Parameter(Mandatory)] [pscustomobject]$State, $Invocation, $Request, $Result, [bool]$Accepted = $true)
+    if (-not (Test-AwzSessionResultScope -State $State -RequestId $Request.RequestId -ScopeFingerprint $Request.ScopeFingerprint)) {
+        throw "AWZ session result is stale; scope or request changed."
+    }
+    # Observe roots only through the validated core result, without reading config.
+    $rootProperty = $Result.data.PSObject.Properties["referenceRoot"]
+    if ($Result.operation -ceq "reference.configure" -and -not $Result.dryRun -and $Result.exitCode -eq 0) {
+        $rootProperty = $Result.data.config.PSObject.Properties["referenceRoot"]
+    }
+    if ($null -ne $rootProperty -and $rootProperty.Value -is [string]) {
+        Set-AwzSessionLibraryContext -State $State -ReferenceRoot $rootProperty.Value | Out-Null
+    }
+    $State.LastResult = $Result
+    if ($Invocation.Writable -and $Invocation.DryRun -and $null -ne $Result.plan) {
+        $blocked = -not $Accepted -or $Result.blockedBy.Count -gt 0 -or $Result.plan.blockedBy.Count -gt 0
+        $State.ActivePlan = [pscustomobject]@{
+            Status = if ($blocked) { "blocked" } else { "ready" }
+            PlanHash = [string]$Result.plan.planHash
+            InvocationKey = Get-AwzSessionInvocationKey $Invocation
+            RequestId = $Request.RequestId
+            ScopeFingerprint = $State.ScopeFingerprint
+        }
+    }
 }
 
 function Resolve-AwzCoreInvocation {
@@ -139,7 +233,7 @@ function Resolve-AwzCoreInvocation {
     # this resolver never executes commands or reimplements business validation.
     param(
         [Parameter(Mandatory)] [string]$ScriptPath,
-        [Parameter(Mandatory)] [string[]]$Arguments,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string[]]$Arguments,
         [Parameter(Mandatory)] [string[]]$AllowedScriptPaths
     )
 
@@ -201,7 +295,7 @@ function Resolve-AwzCoreInvocation {
         if ($seen.ContainsKey($option) -and $option -notin $repeatable) { throw "Duplicate AWZ option: $option" }
         if ($option -in $values) {
             $index++
-            if ($index -ge $Arguments.Count -or [string]::IsNullOrWhiteSpace($Arguments[$index]) -or $Arguments[$index].StartsWith("--")) {
+            if ($index -ge $Arguments.Count -or $Arguments[$index].StartsWith("--") -or ([string]::IsNullOrWhiteSpace($Arguments[$index]) -and $option -notin @("--purpose", "--name"))) {
                 throw "Missing AWZ option value: $option"
             }
             $seen[$option] = $Arguments[$index]
@@ -222,6 +316,7 @@ function Resolve-AwzCoreInvocation {
         Operation = $operation; ScriptPath = $resolved; Arguments = @($Arguments)
         DryRun = $dryRun; Writable = $writable
         PlanHash = if ($seen.ContainsKey("--plan-hash")) { $seen["--plan-hash"] } else { $null }
+        TargetPath = if ($seen.ContainsKey("--project")) { $seen["--project"] } elseif ($seen.ContainsKey("--target")) { $seen["--target"] } else { "" }
     }
 }
 
@@ -232,7 +327,12 @@ Export-ModuleMember -Function @(
     "Pop-AwzSessionRoute",
     "Set-AwzSessionDraft",
     "Set-AwzSessionProjectContext",
+    "Set-AwzSessionLibraryContext",
+    "Set-AwzSessionPlanStale",
+    "Update-AwzSessionScope",
     "New-AwzSessionRequest",
     "Test-AwzSessionResultScope",
+    "Start-AwzSessionInvocation",
+    "Complete-AwzSessionInvocation",
     "Resolve-AwzCoreInvocation"
 )

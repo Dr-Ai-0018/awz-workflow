@@ -36,6 +36,10 @@ Windows 的 Reference/refresh JSON 调用统一经过 `scripts/lib/AwzCore.psm1`
 
 非零退出码与写入结果分别处理：Doctor exit 1、refresh conflict exit 2 和 context 已写入但必需引用不可用的 exit 1 都保留真实结构化结果。事务计数只与核心实际返回的计划核对；核心失败时没有返回计划，不推测完整 action 总数。
 
+Windows 的生产 JSON 入口始终附带 SessionState，每次调用生成独立 requestId，结果写回前核对 requestId 与 scopeFingerprint。项目、Reference root、`AWZ_CONFIG_DIR` 或 `AWZ_REFERENCE_ROOT` 的作用域变化会使未消费的旧计划 stale，并清除旧作用域结果。root 从已校验核心结果观察，TUI 不另读机器配置；当前调用仍为同步执行，没有引入后台任务。
+
+Reference/configure 的 DryRun 把核心 planHash 和原参数身份保存为 active plan。blocker 或调用方不接受的退出码不能产生 ready 计划；B/Q/EOF 取消使计划 stale。apply 必须匹配预览的参数、作用域和原 planHash，且在 dispatch 前标记 consumed；异常、非法 JSON 或结果未知都不会恢复 ready，必须重新 DryRun。磁盘/配置的外部变化仍由核心重算 planHash 拒绝，SessionState 不替代核心安全校验。
+
 ## 控制中心
 
 Windows 与 POSIX 默认主菜单语义一致：
@@ -137,6 +141,7 @@ Windows adapter 的 focused contract tests（不执行核心进程、不访问�
 
 ```powershell
 .\scripts\tests\test-awz-core.ps1
+.\scripts\tests\test-awz-session.ps1
 ```
 
 Windows TUI smoke 通过生产 JSON 入口验证 Reference/refresh，并在隔离项目补充 context 非零但实际已写的回执检查：

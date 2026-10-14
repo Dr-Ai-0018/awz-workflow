@@ -41,6 +41,8 @@ function Assert-True {
 function Invoke-TestJsonCommand {
     param([string]$CommandPath, [string[]]$CommandArguments, [int[]]$AcceptedExitCodes = @(0))
     . $tui -RenderDemo | Out-Null
+    if ($null -eq $script:SmokeSession) { $script:SmokeSession = $script:AwzSession }
+    $script:AwzSession = $script:SmokeSession
     Invoke-AwzJsonCommand -ScriptPath $CommandPath -Arguments $CommandArguments -AcceptedExitCodes $AcceptedExitCodes
 }
 

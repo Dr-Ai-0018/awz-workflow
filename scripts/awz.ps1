@@ -20,6 +20,7 @@ $sessionModule = Join-Path $PSScriptRoot "lib/AwzSession.psm1"
 Import-Module $sessionModule -Force -ErrorAction Stop
 $coreModule = Join-Path $PSScriptRoot "lib/AwzCore.psm1"
 Import-Module $coreModule -Force -ErrorAction Stop
+$script:AwzSession = New-AwzSessionState
 
 function Show-Usage {
     @"
@@ -296,7 +297,7 @@ function Invoke-AwzJsonCommand {
         [int[]]$AcceptedExitCodes = @(0)
     )
 
-    Invoke-AwzCoreCommand -ScriptPath $ScriptPath -Arguments $Arguments -AcceptedExitCodes $AcceptedExitCodes
+    Invoke-AwzCoreCommand -ScriptPath $ScriptPath -Arguments $Arguments -AcceptedExitCodes $AcceptedExitCodes -SessionState $script:AwzSession
 }
 
 function Invoke-ReferencePlanApply {
@@ -310,6 +311,9 @@ function Invoke-ReferencePlanApply {
 
     $preview = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments (@($Arguments) + @("--dry-run")) -AcceptedExitCodes $AcceptedExitCodes
     $plan = $preview.plan
+    if ($null -eq $plan -or $script:AwzSession.ActivePlan.Status -cne "ready") {
+        throw "DryRun has no applicable plan. $(@($preview.blockedBy) -join '; ')"
+    }
     $content = [System.Collections.Generic.List[string]]::new()
     $content.Add("Operation  $($preview.operation)")
     $content.Add("Plan       $($plan.planHash)")
@@ -325,10 +329,10 @@ function Invoke-ReferencePlanApply {
     Show-AwzTuiFrame -Title "$Title · 预览" -Subtitle "DryRun 完成；apply 必须匹配当前 planHash" -Content $content.ToArray() -Step "HOME  ───  REFERENCE  ───  [WRITE PREVIEW]" -Footer "$ConfirmToken 应用；B 返回；Q 退出"
     while ($true) {
         $rawChoice = Read-AwzTuiInput "输入 $ConfirmToken 应用，B 返回或 Q 退出"
-        if ($null -eq $rawChoice) { return "__AWZ_EXIT__" }
+        if ($null -eq $rawChoice) { Set-AwzSessionPlanStale -State $script:AwzSession; return "__AWZ_EXIT__" }
         $choice = $rawChoice.Trim()
-        if ($choice -match '^[bB]$') { return "__AWZ_BACK__" }
-        if ($choice -match '^[qQ]$') { return "__AWZ_EXIT__" }
+        if ($choice -match '^[bB]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "__AWZ_BACK__" }
+        if ($choice -match '^[qQ]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "__AWZ_EXIT__" }
         $matches = if ($ConfirmToken -eq "A") { $choice -match '^[aA]$' } else { $choice -ceq $ConfirmToken }
         if (-not $matches) { continue }
         return Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments (@($Arguments) + @("--plan-hash", [string]$plan.planHash)) -AcceptedExitCodes $AcceptedExitCodes
@@ -652,6 +656,7 @@ function Invoke-ReferenceConfigure {
     try {
         $preview = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments @("configure", "--root", $root, "--depth", [string]$depthNumber, "--dry-run")
         $plan = $preview.plan
+        if ($null -eq $plan -or $script:AwzSession.ActivePlan.Status -cne "ready") { throw "Configure DryRun has no applicable plan." }
         $content = @(
             "Root      $root",
             "Depth     $depthNumber",
@@ -667,10 +672,10 @@ function Invoke-ReferenceConfigure {
         Show-AwzTuiFrame -Title "配置 Reference root · 预览" -Subtitle "执行前确认结构化计划" -Content $content -Step "HOME  ───  REFERENCE  ───  [CONFIGURE PREVIEW]" -Footer "A 应用；B 返回；H 帮助；Q 退出"
         while ($true) {
             $rawChoice = Read-AwzTuiInput "输入 A 应用，B 返回，H 帮助或 Q 退出"
-            if ($null -eq $rawChoice) { return "exit" }
+            if ($null -eq $rawChoice) { Set-AwzSessionPlanStale -State $script:AwzSession; return "exit" }
             $choice = $rawChoice.Trim()
-            if ($choice -match '^[bB]$') { return "back" }
-            if ($choice -match '^[qQ]$') { return "exit" }
+            if ($choice -match '^[bB]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "back" }
+            if ($choice -match '^[qQ]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "exit" }
             if ($choice -match '^[hH?]$') {
                 Show-AwzTuiFrame -Title "配置 Reference root · 帮助" -Subtitle "本页先 DryRun，再按 planHash 应用" -Content @("A  应用当前 planHash 对应的配置计划", "B  返回输入", "Q  退出控制中心") -Step "HOME  ───  REFERENCE  ───  [CONFIGURE HELP]" -Footer "按 Enter 返回预览"
                 Read-Host "按 Enter 返回预览" | Out-Null
