@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Windows 控制中心的 Reference/refresh JSON 调用接入固定 adapter，校验请求身份字段、退出码、计划和事务计数；保留合法非零结果与核心 planHash，拒绝任意脚本、未允许参数及 refresh apply。
+
 ## [0.3.0] - 2026-09-11
 
 ### Added

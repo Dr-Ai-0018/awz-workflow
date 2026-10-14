@@ -32,6 +32,10 @@ POSIX TUI 应在 Ubuntu、Linux 或 Windows Terminal 的 WSL profile 内运行�
 
 Windows 的阶段面板、中文宽度计算、编号选择与预览呈现集中在 `scripts/lib/AwzTui.psm1`；`awz.ps1` 只保留流程编排与底层初始化器调用，避免继续膨胀成单文件应用。
 
+Windows 的 Reference/refresh JSON 调用统一经过 `scripts/lib/AwzCore.psm1`：只执行固定脚本和允许的动作/参数，使用参数数组；refresh 只允许目标目录 DryRun。返回结果须通过 schemaVersion、operation、dryRun、进程与 JSON exitCode 一致性、blocker 数组和 transaction 状态/计数校验。非法 JSON 或不可信契约进入错误路径，不能据此宣称写入成功。Reference planHash 原值传递，不在 TUI 中重算。
+
+非零退出码与写入结果分别处理：Doctor exit 1、refresh conflict exit 2 和 context 已写入但必需引用不可用的 exit 1 都保留真实结构化结果。事务计数只与核心实际返回的计划核对；核心失败时没有返回计划，不推测完整 action 总数。
+
 ## 控制中心
 
 Windows 与 POSIX 默认主菜单语义一致：
@@ -52,7 +56,7 @@ Windows 与 POSIX 默认主菜单语义一致：
 1. 编号选择新项目或已有项目模式；
 2. 分步输入目标目录、项目名和 License owner；输入阶段使用 PowerShell 原生单行编辑，支持粘贴路径；
 3. 已有项目刷新策略选择；
-4. 强制 DryRun 与实际应用日志视图；两者都会完整展示、停留 3 秒，再进入下一阶段；输出仍可通过终端原生滚动回看；
+4. 强制 DryRun 与实际应用日志视图；日志分页且等待明确输入后离开，输出仍可通过终端原生滚动回看；
 5. Existing + Force 的 `APPLY` 明文确认；
 6. 执行中、完成和错误状态页面；
 7. 中文等宽布局、emoji grapheme 安全裁剪和 44–108 列自适应 frame；更窄窗口优先保持边框完整并截断长内容。
@@ -128,6 +132,14 @@ bash scripts/awz.sh \
 ```
 
 ## 验证
+
+Windows adapter 的 focused contract tests（不执行核心进程、不访问真实配置或网络）：
+
+```powershell
+.\scripts\tests\test-awz-core.ps1
+```
+
+Windows TUI smoke 通过生产 JSON 入口验证 Reference/refresh，并在隔离项目补充 context 非零但实际已写的回执检查：
 
 ```powershell
 .\scripts\smoke-awz-tui.ps1

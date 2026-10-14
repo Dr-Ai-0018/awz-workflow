@@ -38,6 +38,12 @@ function Assert-True {
     }
 }
 
+function Invoke-TestJsonCommand {
+    param([string]$CommandPath, [string[]]$CommandArguments, [int[]]$AcceptedExitCodes = @(0))
+    . $tui -RenderDemo | Out-Null
+    Invoke-AwzJsonCommand -ScriptPath $CommandPath -Arguments $CommandArguments -AcceptedExitCodes $AcceptedExitCodes
+}
+
 try {
     & $tui --help | Out-Null
     $tuiRuntime = Import-Module $tuiModule -Force -PassThru
@@ -171,14 +177,14 @@ try {
     Set-Content -LiteralPath $blockedJsonCommand -Value 'Write-Output ''{"blockedBy":["fixture blocker"]}''; exit 7' -Encoding UTF8
     $invalidJsonError = & {
         . $tui -RenderDemo | Out-Null
-        try { Invoke-AwzJsonCommand -ScriptPath $invalidJsonCommand -Arguments @(); "unexpected-success" } catch { $_.Exception.Message }
+        try { Invoke-AwzJsonCommand -ScriptPath $invalidJsonCommand -Arguments @("list"); "unexpected-success" } catch { $_.Exception.Message }
     }
-    Assert-True ($invalidJsonError -match "invalid JSON") "Invalid JSON must fail closed"
+    Assert-True ($invalidJsonError -match "Unsupported AWZ core script") "Production entry must reject arbitrary scripts before execution"
     $blockedJsonError = & {
         . $tui -RenderDemo | Out-Null
-        try { Invoke-AwzJsonCommand -ScriptPath $blockedJsonCommand -Arguments @(); "unexpected-success" } catch { $_.Exception.Message }
+        try { Invoke-AwzJsonCommand -ScriptPath $blockedJsonCommand -Arguments @("list"); "unexpected-success" } catch { $_.Exception.Message }
     }
-    Assert-True ($blockedJsonError -eq "fixture blocker") "Non-zero structured results must preserve blockers"
+    Assert-True ($blockedJsonError -match "Unsupported AWZ core script") "Structured output must not allow an unregistered script through the adapter"
 
     $sessionContract = & {
         Import-Module $sessionModule -Force
@@ -281,48 +287,50 @@ try {
     $env:AWZ_CONFIG_DIR = $configDir
     $env:AWZ_REFERENCE_ROOT = $referenceRoot
 
-    $listText = @(& $referenceCli list --json) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 0) "Structured Reference Library list failed"
-    $listResult = $listText | ConvertFrom-Json
+    $listResult = Invoke-TestJsonCommand $referenceCli @("list")
+    Assert-True ($listResult.exitCode -eq 0) "Structured Reference Library list failed"
     Assert-True ($listResult.operation -eq "reference.list") "Reference list returned the wrong operation contract"
     Assert-True ($listResult.data.references.Count -eq 0) "Isolated Reference list unexpectedly returned real entries"
 
-    $doctorText = @(& $referenceCli doctor --json) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 0) "Structured Reference Library Doctor failed"
-    $doctorResult = $doctorText | ConvertFrom-Json
+    $doctorResult = Invoke-TestJsonCommand $referenceCli @("doctor")
+    Assert-True ($doctorResult.exitCode -eq 0) "Structured Reference Library Doctor failed"
     Assert-True ($doctorResult.operation -eq "reference.doctor") "Doctor returned the wrong operation contract"
     Assert-True ($doctorResult.data.referenceRoot -eq $referenceRoot) "Doctor escaped the isolated reference root"
 
     New-Item -ItemType Directory -Path (Join-Path $mappingProject ".awz") -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $mappingProject ".awz/references.json") -Value '{"schemaVersion":1,"references":[{"id":"missing-fixture","purpose":"smoke mapping","required":true,"notes":""}]}' -Encoding UTF8
-    $mappingText = @(& $referenceCli status --project $mappingProject --json) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 0) "Structured project mapping status failed"
-    $mappingResult = $mappingText | ConvertFrom-Json
+    $mappingResult = Invoke-TestJsonCommand $referenceCli @("status", "--project", $mappingProject)
+    Assert-True ($mappingResult.exitCode -eq 0) "Structured project mapping status failed"
     Assert-True ($mappingResult.data.projectMappingEntries.Count -eq 1) "Project mapping entry was not exposed"
     Assert-True ($mappingResult.data.projectMappingEntries[0].status -eq "unresolved") "Unresolved project mapping status changed"
     Assert-True ($mappingResult.data.projectMappingEntries[0].purpose -eq "smoke mapping") "Project mapping purpose was lost"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $mappingProject "docs/references/reference-context.md"))) "Mapping status generated context"
 
+    $contextArguments = @("context", "--project", $mappingProject)
+    $contextPreview = Invoke-TestJsonCommand $referenceCli ($contextArguments + @("--dry-run")) @(0, 1)
+    Assert-True ($contextPreview.exitCode -eq 1) "Required unresolved context must preserve exit 1"
+    $contextApplied = Invoke-TestJsonCommand $referenceCli ($contextArguments + @("--plan-hash", $contextPreview.plan.planHash)) @(0, 1)
+    Assert-True ($contextApplied.exitCode -eq 1 -and $contextApplied.data.transaction.state -eq "completed") "Completed context write with exit 1 lost its receipt"
+    Assert-True ($contextApplied.plan.planHash -ceq $contextPreview.plan.planHash) "Adapter changed the core planHash"
+    Assert-True (Test-Path -LiteralPath $contextApplied.data.output -PathType Leaf) "Context receipt claims a write without the output file"
+
     $missingReferenceRoot = Join-Path $readOnlyFixture "missing-references"
     $env:AWZ_REFERENCE_ROOT = $missingReferenceRoot
-    $blockedDoctorText = @(& $referenceCli doctor --json) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 1) "Doctor did not preserve its structured problem exit code"
-    $blockedDoctorResult = $blockedDoctorText | ConvertFrom-Json
+    $blockedDoctorResult = Invoke-TestJsonCommand $referenceCli @("doctor") @(0, 1)
+    Assert-True ($blockedDoctorResult.exitCode -eq 1) "Doctor did not preserve its structured problem exit code"
     Assert-True ($blockedDoctorResult.operation -eq "reference.doctor") "Problem Doctor output was not structured JSON"
     Assert-True (-not [bool]$blockedDoctorResult.data.rootExists) "Problem Doctor unexpectedly created the missing root"
     $env:AWZ_REFERENCE_ROOT = $referenceRoot
 
-    $refreshText = @(& $refreshCli --target $applyPath --dry-run --json) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 0) "Structured refresh DryRun failed"
-    $refreshResult = $refreshText | ConvertFrom-Json
+    $refreshResult = Invoke-TestJsonCommand $refreshCli @("--target", $applyPath, "--dry-run")
+    Assert-True ($refreshResult.exitCode -eq 0) "Structured refresh DryRun failed"
     Assert-True ($refreshResult.operation -eq "project.refresh") "Refresh returned the wrong operation contract"
     Assert-True ([bool]$refreshResult.dryRun) "Refresh check was not a DryRun"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $applyPath "docs/agent-room/.awz-manifest.json"))) "Refresh check wrote a manifest"
 
     Add-Content -LiteralPath (Join-Path $applyPath "AGENTS.md") -Value "local smoke change" -Encoding UTF8
-    $conflictRefreshText = @(& $refreshCli --target $applyPath --dry-run --json) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 2) "Refresh conflict did not preserve exit code 2"
-    $conflictRefreshResult = $conflictRefreshText | ConvertFrom-Json
+    $conflictRefreshResult = Invoke-TestJsonCommand $refreshCli @("--target", $applyPath, "--dry-run") @(0, 2)
+    Assert-True ($conflictRefreshResult.exitCode -eq 2) "Refresh conflict did not preserve exit code 2"
     Assert-True ($conflictRefreshResult.plan.blockedBy.Count -gt 0) "Refresh conflict omitted structured blockers"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $applyPath "docs/agent-room/.awz-manifest.json"))) "Blocked refresh wrote a manifest"
 

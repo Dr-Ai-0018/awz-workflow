@@ -134,6 +134,9 @@ function Test-AwzSessionResultScope {
 }
 
 function Resolve-AwzCoreInvocation {
+    # Keep the small per-action option table beside validation so its safety rules
+    # remain reviewable together. If actions grow, extract the table first;
+    # this resolver never executes commands or reimplements business validation.
     param(
         [Parameter(Mandatory)] [string]$ScriptPath,
         [Parameter(Mandatory)] [string[]]$Arguments,
@@ -147,23 +150,79 @@ function Resolve-AwzCoreInvocation {
     }
 
     $leaf = [System.IO.Path]::GetFileName($resolved)
+    $flags = @()
+    $values = @()
+    $required = @()
+    $repeatable = @()
+    $writable = $false
+    $start = 0
     if ($leaf -eq "reference-library.ps1") {
-        $actions = @("list", "show", "configure", "add", "status", "check-update", "update", "unregister", "trash", "restore", "map", "unmap", "context", "doctor")
-        $operation = @($Arguments | Where-Object { $_ -notlike "-*" } | Select-Object -First 1)
-        if (-not $operation -or $operation -notin $actions) {
-            throw "Unsupported AWZ Reference action: $operation"
+        $action = $Arguments[0]
+        $options = @{
+            list = @(); show = @("--id"); configure = @("--root", "--depth")
+            add = @("--id", "--name", "--url", "--category", "--depth", "--tag", "--read-first", "--use-when", "--avoid-when", "--license-url")
+            status = @("--project"); doctor = @("--project"); "check-update" = @("--id")
+            update = @("--id"); unregister = @("--id"); trash = @("--id")
+            restore = @("--trash-id"); map = @("--project", "--id", "--purpose")
+            unmap = @("--project", "--id"); context = @("--project", "--output")
         }
-        return [pscustomobject]@{ Operation = "reference.$operation"; ScriptPath = $resolved; Arguments = @($Arguments) }
-    }
-
-    if ($leaf -eq "refresh-project.ps1") {
-        if ($Arguments -notcontains "--dry-run" -or $Arguments -notcontains "--target") {
-            throw "Refresh adapter only permits --target --dry-run checks."
+        if (-not $options.ContainsKey($action)) {
+            throw "Unsupported AWZ Reference action: $action"
         }
-        return [pscustomobject]@{ Operation = "refresh.check"; ScriptPath = $resolved; Arguments = @($Arguments) }
+        $operation = "reference.$action"
+        $start = 1
+        $values = @($options[$action])
+        $writable = $action -in @("configure", "add", "update", "unregister", "trash", "restore", "map", "unmap", "context")
+        if ($writable) { $flags += "--dry-run"; $values += "--plan-hash" }
+        if ($action -eq "map") { $flags += "--required" }
+        if ($action -eq "check-update") { $flags += "--remote" }
+        if ($action -eq "add") {
+            $flags += "--allow-local"
+            $repeatable = @("--tag", "--read-first", "--use-when", "--avoid-when")
+        }
+        if ($action -in @("show", "add", "check-update", "update", "unregister", "trash", "map", "unmap")) { $required += "--id" }
+        if ($action -eq "add") { $required += "--url" }
+        if ($action -eq "configure") { $required += "--root" }
+        if ($action -eq "restore") { $required += "--trash-id" }
+        if ($action -in @("map", "unmap", "context")) { $required += "--project" }
     }
+    elseif ($leaf -eq "refresh-project.ps1") {
+        $operation = "project.refresh"
+        $values = @("--target")
+        $flags = @("--dry-run")
+        $required = @("--target", "--dry-run")
+    }
+    else { throw "Unsupported AWZ core script: $leaf" }
 
-    throw "Unsupported AWZ core script: $leaf"
+    $seen = @{}
+    for ($index = $start; $index -lt $Arguments.Count; $index++) {
+        $option = $Arguments[$index]
+        if ($option -cnotin ($flags + $values)) { throw "Unsupported AWZ option: $option" }
+        if ($seen.ContainsKey($option) -and $option -notin $repeatable) { throw "Duplicate AWZ option: $option" }
+        if ($option -in $values) {
+            $index++
+            if ($index -ge $Arguments.Count -or [string]::IsNullOrWhiteSpace($Arguments[$index]) -or $Arguments[$index].StartsWith("--")) {
+                throw "Missing AWZ option value: $option"
+            }
+            $seen[$option] = $Arguments[$index]
+        }
+        else { $seen[$option] = $true }
+    }
+    foreach ($option in $required) {
+        if (-not $seen.ContainsKey($option)) { throw "Missing required AWZ option: $option" }
+    }
+    $dryRun = $seen.ContainsKey("--dry-run")
+    if ($writable -and ($dryRun -eq $seen.ContainsKey("--plan-hash"))) {
+        throw "Reference writes require either --dry-run or --plan-hash."
+    }
+    if ($seen.ContainsKey("--plan-hash") -and $seen["--plan-hash"] -cnotmatch '^[a-f0-9]{64}$') {
+        throw "Invalid AWZ planHash."
+    }
+    return [pscustomobject]@{
+        Operation = $operation; ScriptPath = $resolved; Arguments = @($Arguments)
+        DryRun = $dryRun; Writable = $writable
+        PlanHash = if ($seen.ContainsKey("--plan-hash")) { $seen["--plan-hash"] } else { $null }
+    }
 }
 
 Export-ModuleMember -Function @(

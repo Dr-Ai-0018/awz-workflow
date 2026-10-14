@@ -18,6 +18,8 @@ $tuiModule = Join-Path $PSScriptRoot "lib/AwzTui.psm1"
 Import-Module $tuiModule -Force -ErrorAction Stop
 $sessionModule = Join-Path $PSScriptRoot "lib/AwzSession.psm1"
 Import-Module $sessionModule -Force -ErrorAction Stop
+$coreModule = Join-Path $PSScriptRoot "lib/AwzCore.psm1"
+Import-Module $coreModule -Force -ErrorAction Stop
 
 function Show-Usage {
     @"
@@ -294,28 +296,7 @@ function Invoke-AwzJsonCommand {
         [int[]]$AcceptedExitCodes = @(0)
     )
 
-    if (-not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) {
-        throw "AWZ command not found: $ScriptPath"
-    }
-    $commandArguments = @($Arguments) + @("--json")
-    $output = @(& $ScriptPath @commandArguments)
-    $exitCode = $LASTEXITCODE
-    $text = $output -join "`n"
-    if (-not $text.Trim()) {
-        throw "AWZ command returned no structured output: $ScriptPath"
-    }
-    try {
-        $result = $text | ConvertFrom-Json
-    }
-    catch {
-        throw "AWZ command returned invalid JSON: $($_.Exception.Message)"
-    }
-    if ($exitCode -notin $AcceptedExitCodes) {
-        $reason = @($result.blockedBy) -join "; "
-        if (-not $reason) { $reason = "exit code $exitCode" }
-        throw $reason
-    }
-    return $result
+    Invoke-AwzCoreCommand -ScriptPath $ScriptPath -Arguments $Arguments -AcceptedExitCodes $AcceptedExitCodes
 }
 
 function Invoke-ReferencePlanApply {
