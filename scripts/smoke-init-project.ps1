@@ -104,6 +104,9 @@ try {
     foreach ($modeMarker in @("single / pair / triad / team", "Agent / model / harness", "Agent C", "Lead / coordinator")) {
         Assert-True ($generatedCollaboration.Contains($modeMarker)) "collaboration strategy is missing mode marker: $modeMarker"
     }
+    foreach ($path in @("docs/agent-room/guides/planning.md", "docs/agent-room/decisions/decisions.md", "docs/plans/checklist.template.md", "docs/plans/idea-pool.md")) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $smokePath $path) -PathType Leaf) "Planning baseline file was not generated: $path"
+    }
 
     git -C $smokePath check-ignore -q -- ".env.example"
     Assert-True ($LASTEXITCODE -ne 0) ".env.example must remain trackable"
@@ -132,6 +135,10 @@ try {
     $projectStatusPath = Join-Path $smokePath "docs/agent-room/status.md"
     $collaborationPath = $generatedCollaborationPath
     $frontendGuidePath = Join-Path $smokePath "docs/agent-room/guides/frontend.md"
+    $decisionLogPath = Join-Path $smokePath "docs/agent-room/decisions/decisions.md"
+    $ideaPoolPath = Join-Path $smokePath "docs/plans/idea-pool.md"
+    Set-Content -LiteralPath $decisionLogPath -Value "custom decision log" -Encoding UTF8
+    Set-Content -LiteralPath $ideaPoolPath -Value "custom idea pool" -Encoding UTF8
     Set-Content -LiteralPath $referenceMapPath -Value '{"schemaVersion":1,"references":[{"id":"custom"}]}' -Encoding UTF8
     Set-Content -LiteralPath $agentsPath -Value "custom local AGENTS" -Encoding UTF8
     Set-Content -LiteralPath $projectContextPath -Value "custom project context" -Encoding UTF8
@@ -146,6 +153,8 @@ try {
     Assert-True ((Get-Content -LiteralPath $projectStatusPath -Raw -Encoding UTF8).Contains("custom project status")) "-Force overwrote project-owned status.md"
     Assert-True ((Get-Content -LiteralPath $collaborationPath -Raw -Encoding UTF8).Contains("custom collaboration strategy")) "-Force overwrote project-owned collaboration strategy"
     Assert-True ((Get-Content -LiteralPath $frontendGuidePath -Raw -Encoding UTF8).Contains("custom frontend profile")) "-Force overwrote project-owned frontend profile"
+    Assert-True ((Get-Content -LiteralPath $decisionLogPath -Raw -Encoding UTF8).Contains("custom decision log")) "-Force overwrote project-owned decision log"
+    Assert-True ((Get-Content -LiteralPath $ideaPoolPath -Raw -Encoding UTF8).Contains("custom idea pool")) "-Force overwrote project-owned idea pool"
 
     New-Item -ItemType Directory -Path $occupiedPath | Out-Null
     Set-Content -LiteralPath (Join-Path $occupiedPath "valuable.txt") -Value "preserve me" -Encoding UTF8

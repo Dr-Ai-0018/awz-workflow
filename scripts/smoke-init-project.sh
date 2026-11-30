@@ -84,6 +84,9 @@ done
 for mode_label in '单 Agent' '双 Agent' '三 Agent' '四个及以上 Agent'; do
     grep -Fq "$mode_label" "$smoke_path/docs/agent-room/guides/collaboration.md" || die "collaboration strategy is missing mode: $mode_label"
 done
+for path in docs/agent-room/guides/planning.md docs/agent-room/decisions/decisions.md docs/plans/checklist.template.md docs/plans/idea-pool.md; do
+    [[ -f "$smoke_path/$path" ]] || die "planning baseline file was not generated: $path"
+done
 
 if git -C "$smoke_path" check-ignore -q -- .env.example; then
     die '.env.example must remain trackable'
@@ -108,6 +111,8 @@ printf '%s\n' 'custom project context' > "$smoke_path/docs/references/README.md"
 printf '%s\n' 'custom project status' > "$smoke_path/docs/agent-room/status.md"
 printf '%s\n' 'custom collaboration strategy' > "$smoke_path/docs/agent-room/guides/collaboration.md"
 printf '%s\n' 'custom frontend profile' > "$smoke_path/docs/agent-room/guides/frontend.md"
+printf '%s\n' 'custom decision log' > "$smoke_path/docs/agent-room/decisions/decisions.md"
+printf '%s\n' 'custom idea pool' > "$smoke_path/docs/plans/idea-pool.md"
 bash "$initializer" --target "$smoke_path" --mode existing --force
 [[ "$(<"$smoke_path/README.md")" == 'custom local README' ]] || die '--force overwrote a protected project README'
 if grep -Fq 'custom local AGENTS' "$smoke_path/AGENTS.md"; then
@@ -118,6 +123,8 @@ grep -Fq 'custom project context' "$smoke_path/docs/references/README.md" || die
 grep -Fq 'custom project status' "$smoke_path/docs/agent-room/status.md" || die '--force overwrote project-owned status.md'
 grep -Fq 'custom collaboration strategy' "$smoke_path/docs/agent-room/guides/collaboration.md" || die '--force overwrote project-owned collaboration strategy'
 grep -Fq 'custom frontend profile' "$smoke_path/docs/agent-room/guides/frontend.md" || die '--force overwrote project-owned frontend profile'
+grep -Fq 'custom decision log' "$smoke_path/docs/agent-room/decisions/decisions.md" || die '--force overwrote project-owned decision log'
+grep -Fq 'custom idea pool' "$smoke_path/docs/plans/idea-pool.md" || die '--force overwrote project-owned idea pool'
 
 mkdir -p "$occupied_path"
 printf '%s\n' 'preserve me' > "$occupied_path/valuable.txt"

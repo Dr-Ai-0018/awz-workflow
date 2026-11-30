@@ -113,11 +113,14 @@ AWZ 的 checkpoint 是轻量的信息收口约定，不监测 token，不介入 
       ├─ agent-status.template.md
       ├─ handoff.template.md
       ├─ decision-record.template.md
+      ├─ decision-log.template.md
       ├─ gitignore.template
       ├─ env.example
       ├─ docs-layout.md
       ├─ review-checklist.template.md
       ├─ release-checklist.template.md
+      ├─ checklist.template.md
+      ├─ idea-pool.template.md
       ├─ references.json
       └─ temp-layout.md
 ```
