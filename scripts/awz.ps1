@@ -300,6 +300,74 @@ function Invoke-AwzJsonCommand {
     Invoke-AwzCoreCommand -ScriptPath $ScriptPath -Arguments $Arguments -AcceptedExitCodes $AcceptedExitCodes -SessionState $script:AwzSession
 }
 
+function Invoke-AwzRoute {
+    param(
+        [Parameter(Mandatory)] [string]$Route,
+        [Parameter(Mandatory)] [scriptblock]$Page
+    )
+
+    $depth = $script:AwzSession.BackStack.Count
+    Set-AwzSessionRoute -State $script:AwzSession -Route $Route -Push | Out-Null
+    try {
+        & $Page
+    }
+    finally {
+        # Unwind to the caller's level even when the page throws or exits early.
+        while ($script:AwzSession.BackStack.Count -gt $depth) {
+            Pop-AwzSessionRoute -State $script:AwzSession | Out-Null
+        }
+    }
+}
+
+function Select-AwzRouteOption {
+    param(
+        [string]$Title,
+        [string]$Subtitle,
+        [string]$Step,
+        [object[]]$Options,
+        [switch]$Compact,
+        [switch]$AllowBack
+    )
+
+    $route = $script:AwzSession.Route
+    $previous = Get-AwzSessionSelection -State $script:AwzSession -Route $route
+    $selected = Select-AwzTuiOption -Title $Title -Subtitle $Subtitle -Step $Step -Options $Options -Compact:$Compact -AllowBack:$AllowBack -SelectedValue $previous
+    if ($selected -and $selected -ne "__AWZ_BACK__") {
+        Set-AwzSessionSelection -State $script:AwzSession -Route $route -Value $selected
+    }
+    return $selected
+}
+
+function Invoke-AwzFormSteps {
+    # Each step reads one field from the draft and returns a value, __AWZ_BACK__ or __AWZ_EXIT__.
+    # Back moves exactly one step and keeps every entered value; back from the first step leaves the form.
+    param(
+        [Parameter(Mandatory)] [hashtable]$Draft,
+        [Parameter(Mandatory)] [object[]]$Steps,
+        [int]$StartIndex = 0
+    )
+
+    $index = [Math]::Min([Math]::Max(0, $StartIndex), $Steps.Count - 1)
+    while ($index -lt $Steps.Count) {
+        $step = $Steps[$index]
+        $value = & $step.Read $Draft
+        if ($null -eq $value -or $value -eq "__AWZ_EXIT__") { return "exit" }
+        if ($value -eq "__AWZ_BACK__") {
+            if ($index -eq 0) { return "back" }
+            $index--
+            continue
+        }
+        $Draft[$step.Name] = [string]$value
+        $index++
+    }
+    return "done"
+}
+
+function New-AwzFormStep {
+    param([string]$Name, [scriptblock]$Read)
+    [pscustomobject]@{ Name = $Name; Read = $Read }
+}
+
 function Invoke-ReferencePlanApply {
     param(
         [string]$ReferenceCli,
@@ -407,9 +475,10 @@ function Invoke-ReferenceListBrowser {
             )
             $healthyCount = @($references | Where-Object { $_.state.status -eq "ok" }).Count
             $configSource = if ($list.data.configured) { "显式配置" } else { "默认路径" }
-            $selected = Select-AwzTuiOption -Title "Reference Library" -Subtitle "$($references.Count) 个条目 · 正常 $healthyCount · $configSource · $($list.data.referenceRoot)" -Step "HOME  ───  [REFERENCE]  ───  DETAIL" -Options $options -AllowBack
+            $selected = Select-AwzTuiOption -Title "Reference Library" -Subtitle "$($references.Count) 个条目 · 正常 $healthyCount · $configSource · $($list.data.referenceRoot)" -Step "HOME  ───  [REFERENCE]  ───  DETAIL" -Options $options -AllowBack -SelectedValue $script:AwzSession.LibraryContext.SelectedId
             if (-not $selected) { return "exit" }
             if ($selected -eq "__AWZ_BACK__") { return "back" }
+            $script:AwzSession.LibraryContext.SelectedId = $selected
 
             $detail = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments @("show", "--id", $selected)
             $reference = $detail.data.reference
@@ -446,42 +515,65 @@ function Invoke-ReferenceListBrowser {
 function Invoke-ReferenceAdd {
     param([string]$ReferenceCli)
 
-    try {
-        $sourceKind = Select-AwzTuiOption -Title "新增 Reference" -Subtitle "先选择来源；整个流程都会先 DryRun" -Step "HOME  ───  REFERENCE  ───  [ADD SOURCE]" -Options @(
-            [pscustomobject]@{ Label = "Public Git URL"; Description = "校验公开 HTTPS/SSH 仓库地址，确认后才 clone"; Value = "public" },
-            [pscustomobject]@{ Label = "导入本地 clone"; Description = "显式允许本地 fixture/已有 Git 仓库，不访问网络"; Value = "local" }
-        ) -AllowBack
-        if (-not $sourceKind) { return "exit" }
-        if ($sourceKind -eq "__AWZ_BACK__") { return "back" }
-
-        $sourceLabel = if ($sourceKind -eq "public") { "Public Git URL" } else { "本地 clone 路径" }
-        $sourceHint = if ($sourceKind -eq "public") { "仅允许公开 HTTPS/SSH Git 地址；不会执行仓库代码" } else { "必须是独立 Git 仓库；只读探测，不会修改来源目录" }
-        $source = Read-AwzTuiText -Title "新增 Reference" -Label $sourceLabel -Hint $sourceHint -Step "HOME  ───  REFERENCE  ───  [ADD SOURCE]" -Required -AllowBack -ExitOnQuit
-        if ($source -eq "__AWZ_EXIT__") { return "exit" }
-        if ($source -eq "__AWZ_BACK__") { return "back" }
-
-        $referenceId = Read-AwzTuiText -Title "新增 Reference" -Label "Reference id" -Hint "小写字母、数字与连字符；用于 catalog 文件名和项目 mapping" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
-        if ($referenceId -eq "__AWZ_EXIT__") { return "exit" }
-        if ($referenceId -eq "__AWZ_BACK__") { return "back" }
-        $name = Read-AwzTuiText -Title "新增 Reference" -Label "显示名称" -Value $referenceId -Hint "可直接按 Enter 使用 id" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
-        if ($name -eq "__AWZ_EXIT__") { return "exit" }
-        if ($name -eq "__AWZ_BACK__") { return "back" }
-        $category = Read-AwzTuiText -Title "新增 Reference" -Label "Category" -Value "general" -Hint "例如 frontend、ai-presentation；不能包含路径分隔符" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
-        if ($category -eq "__AWZ_EXIT__") { return "exit" }
-        if ($category -eq "__AWZ_BACK__") { return "back" }
-        $depth = Read-AwzTuiText -Title "新增 Reference" -Label "Clone depth" -Value "1" -Hint "Public Git 使用浅 clone；本地导入忽略该值" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
-        if ($depth -eq "__AWZ_EXIT__") { return "exit" }
-        if ($depth -eq "__AWZ_BACK__") { return "back" }
-        $depthNumber = 0
-        if (-not [int]::TryParse($depth, [ref]$depthNumber) -or $depthNumber -lt 1) {
-            return Show-AwzReadOnlyPage -Title "新增 Reference 未执行" -Subtitle "clone depth 必须是大于等于 1 的整数" -Content @("输入值：$depth", "", "没有 clone、写入 catalog 或创建目录。") -Step "HOME  ───  [ADD BLOCKED]"
+    $form = "reference.add"
+    $draft = Get-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    $steps = @(
+        New-AwzFormStep "kind" {
+            param($d)
+            Select-AwzTuiOption -Title "新增 Reference" -Subtitle "先选择来源；整个流程都会先 DryRun" -Step "HOME  ───  REFERENCE  ───  [ADD SOURCE]" -Options @(
+                [pscustomobject]@{ Label = "Public Git URL"; Description = "校验公开 HTTPS/SSH 仓库地址，确认后才 clone"; Value = "public" },
+                [pscustomobject]@{ Label = "导入本地 clone"; Description = "显式允许本地 fixture/已有 Git 仓库，不访问网络"; Value = "local" }
+            ) -AllowBack -SelectedValue ([string]$d["kind"])
         }
+        New-AwzFormStep "source" {
+            param($d)
+            $sourceLabel = if ($d["kind"] -eq "public") { "Public Git URL" } else { "本地 clone 路径" }
+            $sourceHint = if ($d["kind"] -eq "public") { "仅允许公开 HTTPS/SSH Git 地址；不会执行仓库代码" } else { "必须是独立 Git 仓库；只读探测，不会修改来源目录" }
+            Read-AwzTuiText -Title "新增 Reference" -Label $sourceLabel -Value ([string]$d["source"]) -Hint $sourceHint -Step "HOME  ───  REFERENCE  ───  [ADD SOURCE]" -Required -AllowBack -ExitOnQuit
+        }
+        New-AwzFormStep "id" {
+            param($d)
+            Read-AwzTuiText -Title "新增 Reference" -Label "Reference id" -Value ([string]$d["id"]) -Hint "小写字母、数字与连字符；用于 catalog 文件名和项目 mapping" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
+        }
+        New-AwzFormStep "name" {
+            param($d)
+            $nameDefault = if ($d.ContainsKey("name")) { [string]$d["name"] } else { [string]$d["id"] }
+            Read-AwzTuiText -Title "新增 Reference" -Label "显示名称" -Value $nameDefault -Hint "可直接按 Enter 使用 id" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
+        }
+        New-AwzFormStep "category" {
+            param($d)
+            $categoryDefault = if ($d.ContainsKey("category")) { [string]$d["category"] } else { "general" }
+            Read-AwzTuiText -Title "新增 Reference" -Label "Category" -Value $categoryDefault -Hint "例如 frontend、ai-presentation；不能包含路径分隔符" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
+        }
+        New-AwzFormStep "depth" {
+            param($d)
+            $depthDefault = if ($d.ContainsKey("depth")) { [string]$d["depth"] } else { "1" }
+            Read-AwzTuiText -Title "新增 Reference" -Label "Clone depth" -Value $depthDefault -Hint "Public Git 使用浅 clone；本地导入忽略该值" -Step "HOME  ───  REFERENCE  ───  [ADD METADATA]" -Required -AllowBack -ExitOnQuit
+        }
+    )
 
-        $arguments = @("add", "--id", $referenceId, "--name", $name, "--url", $source, "--category", $category, "--depth", [string]$depthNumber)
-        if ($sourceKind -eq "local") { $arguments += "--allow-local" }
-        $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "新增 $referenceId"
-        if ($applied -eq "__AWZ_EXIT__") { return "exit" }
-        if ($applied -eq "__AWZ_BACK__") { return "back" }
+    try {
+        $startIndex = 0
+        while ($true) {
+            $formResult = Invoke-AwzFormSteps -Draft $draft -Steps $steps -StartIndex $startIndex
+            if ($formResult -ne "done") { return $formResult }
+            # Every later return to the form re-opens its last field with the draft intact.
+            $startIndex = $steps.Count - 1
+            $depthNumber = 0
+            if (-not [int]::TryParse($draft["depth"], [ref]$depthNumber) -or $depthNumber -lt 1) {
+                $invalidDepth = $draft["depth"]
+                $draft.Remove("depth")
+                $page = Show-AwzReadOnlyPage -Title "新增 Reference 未执行" -Subtitle "clone depth 必须是大于等于 1 的整数" -Content @("输入值：$invalidDepth", "", "没有 clone、写入 catalog 或创建目录。", "返回后重新输入 clone depth，其余字段保留。") -Step "HOME  ───  [ADD BLOCKED]"
+                if ($page -eq "exit") { return "exit" }
+                continue
+            }
+
+            $arguments = @("add", "--id", $draft["id"], "--name", $draft["name"], "--url", $draft["source"], "--category", $draft["category"], "--depth", [string]$depthNumber)
+            if ($draft["kind"] -eq "local") { $arguments += "--allow-local" }
+            $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "新增 $($draft["id"])"
+            if ($applied -eq "__AWZ_EXIT__") { return "exit" }
+            if ($applied -ne "__AWZ_BACK__") { break }
+        }
         $transaction = $applied.data.transaction
         $content = @(
             "Operation    $($applied.operation)",
@@ -504,6 +596,9 @@ function Invoke-ReferenceAdd {
             "如果 clone 已完成但 catalog 失败，仓库会保留在 transaction 提示的 destination。",
             "请先查看 transaction/recovery，再重新运行 DryRun；不会自动删除保留仓库。"
         ) -Step "HOME  ───  [ADD ERROR]"
+    }
+    finally {
+        Clear-AwzSessionFormDraft -State $script:AwzSession -Form $form
     }
 }
 
@@ -564,41 +659,62 @@ function Invoke-ReferenceUpdate {
 function Invoke-ReferenceRemoval {
     param([string]$ReferenceCli)
 
-    while ($true) {
-        $selected = Select-AwzTuiOption -Title "Reference 登记生命周期" -Subtitle "删除默认进入可恢复 trash；先检查项目映射" -Step "HOME  ───  REFERENCE  ───  [REMOVAL]" -Options @(
-            [pscustomobject]@{ Label = "取消登记"; Description = "移除 catalog，保留全局 clone；映射占用时阻止"; Value = "unregister" },
-            [pscustomobject]@{ Label = "移入 trash"; Description = "repo 与 catalog 一起移入 root/trash，可恢复"; Value = "trash" },
-            [pscustomobject]@{ Label = "从 trash 恢复"; Description = "按 manifest 恢复；目标已存在时拒绝覆盖"; Value = "restore" }
-        ) -AllowBack
-        if (-not $selected) { return "exit" }
-        if ($selected -eq "__AWZ_BACK__") { return "back" }
-        $label = if ($selected -eq "restore") { "Trash id" } else { "Reference id" }
-        $hint = if ($selected -eq "restore") { "输入 trash 目录名；可从 trash 完成页复制" } else { "必须已登记；映射占用时核心层会明确阻止" }
-        $identifier = Read-AwzTuiText -Title "Reference 登记生命周期" -Label $label -Hint $hint -Step "HOME  ───  REFERENCE  ───  [REMOVAL]" -Required -AllowBack -ExitOnQuit
-        if ($identifier -eq "__AWZ_EXIT__") { return "exit" }
-        if ($identifier -eq "__AWZ_BACK__") { continue }
-        $token = if ($selected -eq "trash") { "TRASH" } elseif ($selected -eq "restore") { "RESTORE" } else { "UNREGISTER" }
-        $arguments = if ($selected -eq "restore") { @("restore", "--trash-id", $identifier) } else { @($selected, "--id", $identifier) }
-        try {
-            $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "$token $identifier" -ConfirmToken $token
-            if ($applied -eq "__AWZ_EXIT__") { return "exit" }
-            if ($applied -eq "__AWZ_BACK__") { continue }
-            $transaction = $applied.data.transaction
-            $target = if ($selected -eq "trash") { $applied.data.trash } elseif ($selected -eq "restore") { $applied.data.repository } else { $applied.data.repository }
-            $page = Show-AwzReadOnlyPage -Title "Reference $token 已完成" -Subtitle "操作已按预览计划执行" -Content @(
-                "Reference    $($applied.data.id)",
-                "Target       $target",
-                "Transaction  $($transaction.path)",
-                "状态         $($transaction.state)",
-                "",
-                $(if ($selected -eq "trash") { "可使用 trash id 进入 restore；不要直接删除 trash。" } elseif ($selected -eq "restore") { "恢复 manifest 已归档到 logs/restores。" } else { "全局 clone 已保留，可用同一 id 重新登记。" })
-            ) -Step "HOME  ───  REFERENCE  ───  [REMOVAL DONE]"
-            if ($page -eq "exit") { return "exit" }
+    $form = "reference.removal"
+    $draft = Get-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    # One identifier per action, so a trash id is never prefilled into unregister and vice versa.
+    $identifierStep = New-AwzFormStep "identifier" {
+        param($d)
+        $action = $d["action"]
+        $label = if ($action -eq "restore") { "Trash id" } else { "Reference id" }
+        $hint = if ($action -eq "restore") { "输入 trash 目录名；可从 trash 完成页复制" } else { "必须已登记；映射占用时核心层会明确阻止" }
+        Read-AwzTuiText -Title "Reference 登记生命周期" -Label $label -Value ([string]$d["identifier.$action"]) -Hint $hint -Step "HOME  ───  REFERENCE  ───  [REMOVAL]" -Required -AllowBack -ExitOnQuit
+    }
+    try {
+        while ($true) {
+            $selected = Select-AwzRouteOption -Title "Reference 登记生命周期" -Subtitle "删除默认进入可恢复 trash；先检查项目映射" -Step "HOME  ───  REFERENCE  ───  [REMOVAL]" -Options @(
+                [pscustomobject]@{ Label = "取消登记"; Description = "移除 catalog，保留全局 clone；映射占用时阻止"; Value = "unregister" },
+                [pscustomobject]@{ Label = "移入 trash"; Description = "repo 与 catalog 一起移入 root/trash，可恢复"; Value = "trash" },
+                [pscustomobject]@{ Label = "从 trash 恢复"; Description = "按 manifest 恢复；目标已存在时拒绝覆盖"; Value = "restore" }
+            ) -AllowBack
+            if (-not $selected) { return "exit" }
+            if ($selected -eq "__AWZ_BACK__") { return "back" }
+            $draft["action"] = $selected
+            $token = if ($selected -eq "trash") { "TRASH" } elseif ($selected -eq "restore") { "RESTORE" } else { "UNREGISTER" }
+            try {
+                # Preview B returns to the identifier with its value; back from the identifier returns to the menu.
+                $applied = "__AWZ_BACK__"
+                while ($applied -eq "__AWZ_BACK__") {
+                    $formResult = Invoke-AwzFormSteps -Draft $draft -Steps @($identifierStep)
+                    if ($formResult -eq "exit") { return "exit" }
+                    if ($formResult -eq "back") { break }
+                    $identifier = $draft["identifier"]
+                    $draft["identifier.$selected"] = $identifier
+                    $arguments = if ($selected -eq "restore") { @("restore", "--trash-id", $identifier) } else { @($selected, "--id", $identifier) }
+                    $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "$token $identifier" -ConfirmToken $token
+                }
+                if ($applied -eq "__AWZ_EXIT__") { return "exit" }
+                if ($applied -eq "__AWZ_BACK__") { continue }
+                $draft.Remove("identifier.$selected")
+                $transaction = $applied.data.transaction
+                $target = if ($selected -eq "trash") { $applied.data.trash } elseif ($selected -eq "restore") { $applied.data.repository } else { $applied.data.repository }
+                $page = Show-AwzReadOnlyPage -Title "Reference $token 已完成" -Subtitle "操作已按预览计划执行" -Content @(
+                    "Reference    $($applied.data.id)",
+                    "Target       $target",
+                    "Transaction  $($transaction.path)",
+                    "状态         $($transaction.state)",
+                    "",
+                    $(if ($selected -eq "trash") { "可使用 trash id 进入 restore；不要直接删除 trash。" } elseif ($selected -eq "restore") { "恢复 manifest 已归档到 logs/restores。" } else { "全局 clone 已保留，可用同一 id 重新登记。" })
+                ) -Step "HOME  ───  REFERENCE  ───  [REMOVAL DONE]"
+                if ($page -eq "exit") { return "exit" }
+            }
+            catch {
+                $page = Show-AwzReadOnlyPage -Title "Reference $token 未完成" -Subtitle "操作被安全检查阻止" -Content @("✕ $($_.Exception.Message)", "", "请先处理映射占用或路径冲突，再重新 DryRun。") -Step "HOME  ───  [REMOVAL ERROR]"
+                if ($page -eq "exit") { return "exit" }
+            }
         }
-        catch {
-            $page = Show-AwzReadOnlyPage -Title "Reference $token 未完成" -Subtitle "操作被安全检查阻止" -Content @("✕ $($_.Exception.Message)", "", "请先处理映射占用或路径冲突，再重新 DryRun。") -Step "HOME  ───  [REMOVAL ERROR]"
-            if ($page -eq "exit") { return "exit" }
-        }
+    }
+    finally {
+        Clear-AwzSessionFormDraft -State $script:AwzSession -Form $form
     }
 }
 
@@ -643,128 +759,190 @@ function Invoke-ReferenceMapping {
 function Invoke-ReferenceConfigure {
     param([string]$ReferenceCli)
 
-    $root = Read-AwzTuiText -Title "配置 Reference root" -Label "Reference root" -Hint "机器级目录；不会 clone 或更新仓库" -Step "HOME  ───  REFERENCE  ───  [CONFIGURE]" -Required -AllowBack -ExitOnQuit
-    if ($root -eq "__AWZ_EXIT__") { return "exit" }
-    if ($root -eq "__AWZ_BACK__") { return "back" }
-    $depth = Read-AwzTuiText -Title "配置 Clone depth" -Label "默认 clone depth" -Value "1" -Hint "输入大于等于 1 的整数" -Step "HOME  ───  REFERENCE  ───  [CONFIGURE]" -Required -AllowBack -ExitOnQuit
-    if ($depth -eq "__AWZ_EXIT__") { return "exit" }
-    if ($depth -eq "__AWZ_BACK__") { return "back" }
-    $depthNumber = 0
-    if (-not [int]::TryParse($depth, [ref]$depthNumber) -or $depthNumber -lt 1) {
-        return Show-AwzReadOnlyPage -Title "配置未执行" -Subtitle "clone depth 必须是大于等于 1 的整数" -Content @("输入值：$depth", "", "没有写入配置或创建 Reference root。") -Step "HOME  ───  [CONFIGURE BLOCKED]"
-    }
-    try {
-        $preview = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments @("configure", "--root", $root, "--depth", [string]$depthNumber, "--dry-run")
-        $plan = $preview.plan
-        if ($null -eq $plan -or $script:AwzSession.ActivePlan.Status -cne "ready") { throw "Configure DryRun has no applicable plan." }
-        $content = @(
-            "Root      $root",
-            "Depth     $depthNumber",
-            "Plan      $($plan.planHash)",
-            "",
-            "以下变更来自 configure DryRun："
-        )
-        foreach ($change in @($plan.changes)) {
-            $content += "  $($change.kind)  $($change.summary)"
+    $form = "reference.configure"
+    $draft = Get-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    $steps = @(
+        New-AwzFormStep "root" {
+            param($d)
+            Read-AwzTuiText -Title "配置 Reference root" -Label "Reference root" -Value ([string]$d["root"]) -Hint "机器级目录；不会 clone 或更新仓库" -Step "HOME  ───  REFERENCE  ───  [CONFIGURE]" -Required -AllowBack -ExitOnQuit
         }
-        $content += ""
-        $content += "输入 A 应用；B 返回；Q 退出。"
-        Show-AwzTuiFrame -Title "配置 Reference root · 预览" -Subtitle "执行前确认结构化计划" -Content $content -Step "HOME  ───  REFERENCE  ───  [CONFIGURE PREVIEW]" -Footer "A 应用；B 返回；H 帮助；Q 退出"
+        New-AwzFormStep "depth" {
+            param($d)
+            $depthDefault = if ($d.ContainsKey("depth")) { [string]$d["depth"] } else { "1" }
+            Read-AwzTuiText -Title "配置 Clone depth" -Label "默认 clone depth" -Value $depthDefault -Hint "输入大于等于 1 的整数" -Step "HOME  ───  REFERENCE  ───  [CONFIGURE]" -Required -AllowBack -ExitOnQuit
+        }
+    )
+    try {
+        $startIndex = 0
         while ($true) {
-            $rawChoice = Read-AwzTuiInput "输入 A 应用，B 返回，H 帮助或 Q 退出"
-            if ($null -eq $rawChoice) { Set-AwzSessionPlanStale -State $script:AwzSession; return "exit" }
-            $choice = $rawChoice.Trim()
-            if ($choice -match '^[bB]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "back" }
-            if ($choice -match '^[qQ]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "exit" }
-            if ($choice -match '^[hH?]$') {
-                Show-AwzTuiFrame -Title "配置 Reference root · 帮助" -Subtitle "本页先 DryRun，再按 planHash 应用" -Content @("A  应用当前 planHash 对应的配置计划", "B  返回输入", "Q  退出控制中心") -Step "HOME  ───  REFERENCE  ───  [CONFIGURE HELP]" -Footer "按 Enter 返回预览"
-                Read-Host "按 Enter 返回预览" | Out-Null
+            $formResult = Invoke-AwzFormSteps -Draft $draft -Steps $steps -StartIndex $startIndex
+            if ($formResult -ne "done") { return $formResult }
+            $startIndex = $steps.Count - 1
+            $root = $draft["root"]
+            $depthNumber = 0
+            if (-not [int]::TryParse($draft["depth"], [ref]$depthNumber) -or $depthNumber -lt 1) {
+                $invalidDepth = $draft["depth"]
+                $draft.Remove("depth")
+                $page = Show-AwzReadOnlyPage -Title "配置未执行" -Subtitle "clone depth 必须是大于等于 1 的整数" -Content @("输入值：$invalidDepth", "", "没有写入配置或创建 Reference root。", "返回后重新输入 clone depth，Reference root 保留。") -Step "HOME  ───  [CONFIGURE BLOCKED]"
+                if ($page -eq "exit") { return "exit" }
                 continue
             }
-            if ($choice -notmatch '^[aA]$') { continue }
-            $applied = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments @("configure", "--root", $root, "--depth", [string]$depthNumber, "--plan-hash", [string]$plan.planHash) -AcceptedExitCodes @(0)
-            $transaction = $applied.data.transaction
-            return Show-AwzReadOnlyPage -Title "Reference root 已配置" -Subtitle "配置写入完成；仓库仍未 clone 或更新" -Content @(
-                "Root         $root",
-                "Config       $($applied.data.config.referenceRoot)",
-                "Transaction  $($transaction.path)",
-                "状态         $($transaction.state)"
-            ) -Step "HOME  ───  REFERENCE  ───  [CONFIGURE DONE]"
+            $decision = Invoke-ReferenceConfigurePreview -ReferenceCli $ReferenceCli -Root $root -Depth $depthNumber
+            if ($decision -eq "back") { continue }
+            if ($decision -eq "exit") { return "exit" }
+            return "back"
         }
     }
     catch {
         return Show-AwzReadOnlyPage -Title "配置 Reference root 失败" -Subtitle "没有执行未预览的写入" -Content @("✕ $($_.Exception.Message)", "", "可重新运行 DryRun 后再试。") -Step "HOME  ───  [CONFIGURE ERROR]"
+    }
+    finally {
+        Clear-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    }
+}
+
+function Invoke-ReferenceConfigurePreview {
+    # Returns "back" to re-open the form, "exit", or "done" after the receipt is dismissed.
+    param([string]$ReferenceCli, [string]$Root, [int]$Depth)
+
+    $preview = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments @("configure", "--root", $Root, "--depth", [string]$Depth, "--dry-run")
+    $plan = $preview.plan
+    if ($null -eq $plan -or $script:AwzSession.ActivePlan.Status -cne "ready") { throw "Configure DryRun has no applicable plan." }
+    $content = @(
+        "Root      $Root",
+        "Depth     $Depth",
+        "Plan      $($plan.planHash)",
+        "",
+        "以下变更来自 configure DryRun："
+    )
+    foreach ($change in @($plan.changes)) {
+        $content += "  $($change.kind)  $($change.summary)"
+    }
+    $content += ""
+    $content += "输入 A 应用；B 返回；Q 退出。"
+    Show-AwzTuiFrame -Title "配置 Reference root · 预览" -Subtitle "执行前确认结构化计划" -Content $content -Step "HOME  ───  REFERENCE  ───  [CONFIGURE PREVIEW]" -Footer "A 应用；B 返回；H 帮助；Q 退出"
+    while ($true) {
+        $rawChoice = Read-AwzTuiInput "输入 A 应用，B 返回，H 帮助或 Q 退出"
+        if ($null -eq $rawChoice) { Set-AwzSessionPlanStale -State $script:AwzSession; return "exit" }
+        $choice = $rawChoice.Trim()
+        if ($choice -match '^[bB]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "back" }
+        if ($choice -match '^[qQ]$') { Set-AwzSessionPlanStale -State $script:AwzSession; return "exit" }
+        if ($choice -match '^[hH?]$') {
+            Show-AwzTuiFrame -Title "配置 Reference root · 帮助" -Subtitle "本页先 DryRun，再按 planHash 应用" -Content @("A  应用当前 planHash 对应的配置计划", "B  返回输入", "Q  退出控制中心") -Step "HOME  ───  REFERENCE  ───  [CONFIGURE HELP]" -Footer "按 Enter 返回预览"
+            Read-Host "按 Enter 返回预览" | Out-Null
+            continue
+        }
+        if ($choice -notmatch '^[aA]$') { continue }
+        $applied = Invoke-AwzJsonCommand -ScriptPath $ReferenceCli -Arguments @("configure", "--root", $Root, "--depth", [string]$Depth, "--plan-hash", [string]$plan.planHash) -AcceptedExitCodes @(0)
+        $transaction = $applied.data.transaction
+        $page = Show-AwzReadOnlyPage -Title "Reference root 已配置" -Subtitle "配置写入完成；仓库仍未 clone 或更新" -Content @(
+            "Root         $Root",
+            "Config       $($applied.data.config.referenceRoot)",
+            "Transaction  $($transaction.path)",
+            "状态         $($transaction.state)"
+        ) -Step "HOME  ───  REFERENCE  ───  [CONFIGURE DONE]"
+        # The receipt's back leaves the completed form; it must not re-open the applied input.
+        if ($page -eq "exit") { return "exit" }
+        return "done"
     }
 }
 
 function Invoke-ReferenceProjectActions {
     param([string]$ReferenceCli)
 
-    while ($true) {
-        $selected = Select-AwzTuiOption -Title "项目 Reference lifecycle" -Subtitle "所有写入都先 DryRun，再绑定 planHash apply" -Step "HOME  ───  REFERENCE  ───  [PROJECT ACTIONS]" -Options @(
-            [pscustomobject]@{ Label = "Map reference"; Description = "新增或更新项目映射；不会修改全局 clone"; Value = "map" },
-            [pscustomobject]@{ Label = "Unmap reference"; Description = "仅移除项目映射；全局 clone 保留"; Value = "unmap" },
-            [pscustomobject]@{ Label = "Generate context"; Description = "生成项目本地 reference-context.md"; Value = "context" }
-        ) -AllowBack
-        if (-not $selected) { return "exit" }
-        if ($selected -eq "__AWZ_BACK__") { return "back" }
+    $form = "reference.project"
+    $draft = Get-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    # The project directory is shared across actions; per-action fields are keyed by action
+    # so an id typed for map is never prefilled into unmap.
+    $projectStep = New-AwzFormStep "project" {
+        param($d)
+        Read-AwzTuiText -Title "项目 Reference lifecycle" -Label "项目目录" -Value ([string]$d["project"]) -Hint "项目必须存在" -Step "HOME  ───  REFERENCE  ───  [PROJECT ACTIONS]" -Required -AllowBack -ExitOnQuit
+    }
+    $mapIdStep = New-AwzFormStep "map.id" {
+        param($d)
+        Read-AwzTuiText -Title "Map reference" -Label "Reference id" -Value ([string]$d["map.id"]) -Hint "必须已登记到全局 catalog" -Step "HOME  ───  REFERENCE  ───  [MAP]" -Required -AllowBack -ExitOnQuit
+    }
+    $mapPurposeStep = New-AwzFormStep "map.purpose" {
+        param($d)
+        Read-AwzTuiText -Title "Map reference" -Label "Purpose" -Value ([string]$d["map.purpose"]) -Hint "可留空；说明本项目何时参考它" -Step "HOME  ───  REFERENCE  ───  [MAP]" -AllowBack -ExitOnQuit
+    }
+    $mapRequiredStep = New-AwzFormStep "map.required" {
+        param($d)
+        Select-AwzTuiOption -Title "Map reference" -Subtitle "required mapping 不可用时会阻止完整 context" -Step "HOME  ───  REFERENCE  ───  [MAP]" -Options @(
+            [pscustomobject]@{ Label = "Optional"; Description = "参考不可用时继续工作"; Value = "optional" },
+            [pscustomobject]@{ Label = "Required"; Description = "参考不可用时报告阻塞"; Value = "required" }
+        ) -AllowBack -SelectedValue ([string]$d["map.required"])
+    }
+    $unmapIdStep = New-AwzFormStep "unmap.id" {
+        param($d)
+        Read-AwzTuiText -Title "Unmap reference" -Label "Reference id" -Value ([string]$d["unmap.id"]) -Hint "仅移除项目 mapping；不会删除全局 clone" -Step "HOME  ───  REFERENCE  ───  [UNMAP]" -Required -AllowBack -ExitOnQuit
+    }
+    $contextOutputStep = New-AwzFormStep "context.output" {
+        param($d)
+        Read-AwzTuiText -Title "Generate reference context" -Label "输出路径" -Value ([string]$d["context.output"]) -Hint "留空使用 docs/references/reference-context.md；路径必须位于项目内" -Step "HOME  ───  REFERENCE  ───  [CONTEXT]" -AllowBack -ExitOnQuit
+    }
 
-        $project = Read-AwzTuiText -Title "项目 Reference lifecycle" -Label "项目目录" -Hint "项目必须存在" -Step "HOME  ───  REFERENCE  ───  [PROJECT ACTIONS]" -Required -AllowBack -ExitOnQuit
-        if ($project -eq "__AWZ_EXIT__") { return "exit" }
-        if ($project -eq "__AWZ_BACK__") { continue }
-        try {
-            if ($selected -eq "map") {
-                $referenceId = Read-AwzTuiText -Title "Map reference" -Label "Reference id" -Hint "必须已登记到全局 catalog" -Step "HOME  ───  REFERENCE  ───  [MAP]" -Required -AllowBack -ExitOnQuit
-                if ($referenceId -eq "__AWZ_EXIT__") { return "exit" }
-                if ($referenceId -eq "__AWZ_BACK__") { continue }
-                $purpose = Read-AwzTuiText -Title "Map reference" -Label "Purpose" -Hint "可留空；说明本项目何时参考它" -Step "HOME  ───  REFERENCE  ───  [MAP]" -AllowBack -ExitOnQuit
-                if ($purpose -eq "__AWZ_EXIT__") { return "exit" }
-                if ($purpose -eq "__AWZ_BACK__") { continue }
-                $requiredChoice = Select-AwzTuiOption -Title "Map reference" -Subtitle "required mapping 不可用时会阻止完整 context" -Step "HOME  ───  REFERENCE  ───  [MAP]" -Options @(
-                    [pscustomobject]@{ Label = "Optional"; Description = "参考不可用时继续工作"; Value = "optional" },
-                    [pscustomobject]@{ Label = "Required"; Description = "参考不可用时报告阻塞"; Value = "required" }
-                ) -AllowBack
-                if (-not $requiredChoice) { return "exit" }
-                if ($requiredChoice -eq "__AWZ_BACK__") { continue }
-                $arguments = @("map", "--project", $project, "--id", $referenceId, "--purpose", $purpose)
-                if ($requiredChoice -eq "required") { $arguments += "--required" }
-                $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "Map $referenceId"
-            }
-            elseif ($selected -eq "unmap") {
-                $referenceId = Read-AwzTuiText -Title "Unmap reference" -Label "Reference id" -Hint "仅移除项目 mapping；不会删除全局 clone" -Step "HOME  ───  REFERENCE  ───  [UNMAP]" -Required -AllowBack -ExitOnQuit
-                if ($referenceId -eq "__AWZ_EXIT__") { return "exit" }
-                if ($referenceId -eq "__AWZ_BACK__") { continue }
-                $arguments = @("unmap", "--project", $project, "--id", $referenceId)
-                $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "Unmap $referenceId" -ConfirmToken "UNMAP"
-            }
-            else {
-                $output = Read-AwzTuiText -Title "Generate reference context" -Label "输出路径" -Hint "留空使用 docs/references/reference-context.md；路径必须位于项目内" -Step "HOME  ───  REFERENCE  ───  [CONTEXT]" -AllowBack -ExitOnQuit
-                if ($output -eq "__AWZ_EXIT__") { return "exit" }
-                if ($output -eq "__AWZ_BACK__") { continue }
-                $arguments = @("context", "--project", $project)
-                if ($output) { $arguments += @("--output", $output) }
-                $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "Generate reference context" -AcceptedExitCodes @(0, 1)
-            }
+    try {
+        while ($true) {
+            $selected = Select-AwzRouteOption -Title "项目 Reference lifecycle" -Subtitle "所有写入都先 DryRun，再绑定 planHash apply" -Step "HOME  ───  REFERENCE  ───  [PROJECT ACTIONS]" -Options @(
+                [pscustomobject]@{ Label = "Map reference"; Description = "新增或更新项目映射；不会修改全局 clone"; Value = "map" },
+                [pscustomobject]@{ Label = "Unmap reference"; Description = "仅移除项目映射；全局 clone 保留"; Value = "unmap" },
+                [pscustomobject]@{ Label = "Generate context"; Description = "生成项目本地 reference-context.md"; Value = "context" }
+            ) -AllowBack
+            if (-not $selected) { return "exit" }
+            if ($selected -eq "__AWZ_BACK__") { return "back" }
 
-            if ($applied -eq "__AWZ_EXIT__") { return "exit" }
-            if ($applied -eq "__AWZ_BACK__") { continue }
-            $transaction = $applied.data.transaction
-            $outcome = Get-AwzTransactionOutcome $transaction
-            $pageResult = Show-AwzReadOnlyPage -Title "Reference 写入结果" -Subtitle "$($applied.operation) · $outcome" -Content @(
-                "Operation    $($applied.operation)",
-                "Plan         $($applied.plan.planHash)",
-                "Transaction  $($transaction.path)",
-                "状态         $($transaction.state)",
-                "结果         $outcome",
-                "Completed    $($transaction.completed)",
-                "Remaining    $($transaction.remaining)"
-            ) -Step "HOME  ───  REFERENCE  ───  [WRITE DONE]"
-            if ($pageResult -eq "exit") { return "exit" }
+            $steps = if ($selected -eq "map") { @($projectStep, $mapIdStep, $mapPurposeStep, $mapRequiredStep) } elseif ($selected -eq "unmap") { @($projectStep, $unmapIdStep) } else { @($projectStep, $contextOutputStep) }
+            try {
+                # Preview B re-opens the last field with every value kept; back from the project returns to the menu.
+                $applied = "__AWZ_BACK__"
+                $startIndex = 0
+                while ($applied -eq "__AWZ_BACK__") {
+                    $formResult = Invoke-AwzFormSteps -Draft $draft -Steps $steps -StartIndex $startIndex
+                    if ($formResult -eq "exit") { return "exit" }
+                    if ($formResult -eq "back") { break }
+                    $startIndex = $steps.Count - 1
+                    $project = $draft["project"]
+                    if ($selected -eq "map") {
+                        $arguments = @("map", "--project", $project, "--id", $draft["map.id"], "--purpose", $draft["map.purpose"])
+                        if ($draft["map.required"] -eq "required") { $arguments += "--required" }
+                        $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "Map $($draft["map.id"])"
+                    }
+                    elseif ($selected -eq "unmap") {
+                        $arguments = @("unmap", "--project", $project, "--id", $draft["unmap.id"])
+                        $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "Unmap $($draft["unmap.id"])" -ConfirmToken "UNMAP"
+                    }
+                    else {
+                        $arguments = @("context", "--project", $project)
+                        if ($draft["context.output"]) { $arguments += @("--output", $draft["context.output"]) }
+                        $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments $arguments -Title "Generate reference context" -AcceptedExitCodes @(0, 1)
+                    }
+                }
+                if ($applied -eq "__AWZ_EXIT__") { return "exit" }
+                if ($applied -eq "__AWZ_BACK__") { continue }
+                # Keep the project for the next action; the completed action's own fields start fresh.
+                foreach ($key in @($draft.Keys | Where-Object { $_ -like "$selected.*" })) { $draft.Remove($key) }
+                $transaction = $applied.data.transaction
+                $outcome = Get-AwzTransactionOutcome $transaction
+                $pageResult = Show-AwzReadOnlyPage -Title "Reference 写入结果" -Subtitle "$($applied.operation) · $outcome" -Content @(
+                    "Operation    $($applied.operation)",
+                    "Plan         $($applied.plan.planHash)",
+                    "Transaction  $($transaction.path)",
+                    "状态         $($transaction.state)",
+                    "结果         $outcome",
+                    "Completed    $($transaction.completed)",
+                    "Remaining    $($transaction.remaining)"
+                ) -Step "HOME  ───  REFERENCE  ───  [WRITE DONE]"
+                if ($pageResult -eq "exit") { return "exit" }
+            }
+            catch {
+                $pageResult = Show-AwzReadOnlyPage -Title "Reference 写入结果未知" -Subtitle "无法确认 apply 是否完成" -Content @("✕ $($_.Exception.Message)", "", "请先查看 transaction/recovery，再决定是否重新 DryRun。", "不要复用旧 planHash，也不要自动删除或覆盖保留内容。") -Step "HOME  ───  [WRITE UNKNOWN]"
+                if ($pageResult -eq "exit") { return "exit" }
+            }
         }
-        catch {
-            $pageResult = Show-AwzReadOnlyPage -Title "Reference 写入结果未知" -Subtitle "无法确认 apply 是否完成" -Content @("✕ $($_.Exception.Message)", "", "请先查看 transaction/recovery，再决定是否重新 DryRun。", "不要复用旧 planHash，也不要自动删除或覆盖保留内容。") -Step "HOME  ───  [WRITE UNKNOWN]"
-            if ($pageResult -eq "exit") { return "exit" }
-        }
+    }
+    finally {
+        Clear-AwzSessionFormDraft -State $script:AwzSession -Form $form
     }
 }
 
@@ -772,7 +950,7 @@ function Invoke-ReferenceBrowser {
     param([string]$ReferenceCli)
 
     while ($true) {
-        $selected = Select-AwzTuiOption -Title "Reference Library" -Subtitle "全局浏览、项目 mapping 与受控写入" -Step "HOME  ───  [REFERENCE CENTER]" -Options @(
+        $selected = Select-AwzRouteOption -Title "Reference Library" -Subtitle "全局浏览、项目 mapping 与受控写入" -Step "HOME  ───  [REFERENCE CENTER]" -Options @(
             [pscustomobject]@{ Label = "浏览全局条目"; Description = "查看 reference 列表、详情与本地仓库状态"; Value = "list" },
             [pscustomobject]@{ Label = "新增 reference"; Description = "Public Git 或本地 clone；DryRun 后按 planHash 登记"; Value = "add" },
             [pscustomobject]@{ Label = "查看项目 mapping"; Description = "查看项目映射、用途、required 与 unresolved 状态"; Value = "mapping" },
@@ -784,38 +962,19 @@ function Invoke-ReferenceBrowser {
         ) -AllowBack
         if (-not $selected) { return "exit" }
         if ($selected -eq "__AWZ_BACK__") { return "back" }
-        if ($selected -eq "list") {
-            $result = Invoke-ReferenceListBrowser -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
+        $handler = switch ($selected) {
+            "list" { "Invoke-ReferenceListBrowser" }
+            "add" { "Invoke-ReferenceAdd" }
+            "mapping" { "Invoke-ReferenceMapping" }
+            "configure" { "Invoke-ReferenceConfigure" }
+            "project-actions" { "Invoke-ReferenceProjectActions" }
+            "check-update" { "Invoke-ReferenceCheckUpdate" }
+            "update" { "Invoke-ReferenceUpdate" }
+            "removal" { "Invoke-ReferenceRemoval" }
         }
-        elseif ($selected -eq "add") {
-            $result = Invoke-ReferenceAdd -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
-        elseif ($selected -eq "mapping") {
-            $result = Invoke-ReferenceMapping -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
-        elseif ($selected -eq "configure") {
-            $result = Invoke-ReferenceConfigure -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
-        elseif ($selected -eq "project-actions") {
-            $result = Invoke-ReferenceProjectActions -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
-        elseif ($selected -eq "check-update") {
-            $result = Invoke-ReferenceCheckUpdate -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
-        elseif ($selected -eq "update") {
-            $result = Invoke-ReferenceUpdate -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
-        elseif ($selected -eq "removal") {
-            $result = Invoke-ReferenceRemoval -ReferenceCli $ReferenceCli
-            if ($result -eq "exit") { return "exit" }
-        }
+        if (-not $handler) { continue }
+        $result = Invoke-AwzRoute -Route "REFERENCE/$($selected.ToUpperInvariant())" -Page { & $handler -ReferenceCli $ReferenceCli }
+        if ($result -eq "exit") { return "exit" }
     }
 }
 
@@ -894,7 +1053,7 @@ function Invoke-TerminalWizard {
     )
 
     while ($true) {
-        $selected = Select-AwzTuiOption -Title "AWZ 控制中心" -Subtitle "项目初始化、参考库、刷新检查与离线诊断" -Step "HOME [控制中心]" -Compact -Options @(
+        $selected = Select-AwzRouteOption -Title "AWZ 控制中心" -Subtitle "项目初始化、参考库、刷新检查与离线诊断" -Step "HOME [控制中心]" -Compact -Options @(
             [pscustomobject]@{ Label = "创建新项目"; Description = "安全初始化空目录"; Value = "New" },
             [pscustomobject]@{ Label = "接入已有项目"; Description = "保留项目自有文件"; Value = "Existing" },
             [pscustomobject]@{ Label = "Reference Library"; Description = "浏览参考条目与本地状态"; Value = "Reference" },
@@ -902,13 +1061,17 @@ function Invoke-TerminalWizard {
             [pscustomobject]@{ Label = "Doctor"; Description = "离线诊断配置与 reference"; Value = "Doctor" }
         )
         if (-not $selected) { return }
-        switch ($selected) {
-            "New" { Invoke-InitializationWizard -InitializerPath $InitializerPath -InitialMode "New" }
-            "Existing" { Invoke-InitializationWizard -InitializerPath $InitializerPath -InitialMode "Existing" }
-            "Reference" { if ((Invoke-ReferenceBrowser -ReferenceCli $ReferenceCli) -eq "exit") { return } }
-            "Refresh" { if ((Invoke-RefreshCheck -RefreshCli $RefreshCli) -eq "exit") { return } }
-            "Doctor" { if ((Invoke-ReferenceDoctor -ReferenceCli $ReferenceCli) -eq "exit") { return } }
+        if ($selected -in @("New", "Existing")) {
+            # The wizard renders its own frames and returns nothing; leave its output stream untouched.
+            Invoke-AwzRoute -Route "INIT" -Page { Invoke-InitializationWizard -InitializerPath $InitializerPath -InitialMode $selected }
+            continue
         }
+        $result = switch ($selected) {
+            "Reference" { Invoke-AwzRoute -Route "REFERENCE" -Page { Invoke-ReferenceBrowser -ReferenceCli $ReferenceCli } }
+            "Refresh" { Invoke-AwzRoute -Route "REFRESH" -Page { Invoke-RefreshCheck -RefreshCli $RefreshCli } }
+            "Doctor" { Invoke-AwzRoute -Route "DOCTOR" -Page { Invoke-ReferenceDoctor -ReferenceCli $ReferenceCli } }
+        }
+        if ($result -eq "exit") { return }
     }
 }
 

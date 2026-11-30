@@ -10,6 +10,7 @@
 
 - Windows 控制中心的 Reference/refresh JSON 调用接入固定 adapter，校验请求身份字段、退出码、计划和事务计数；保留合法非零结果与核心 planHash，拒绝任意脚本、未允许参数及 refresh apply。
 - Windows JSON 调用绑定会话请求与作用域：项目/root 或参数变化后旧计划失效；Reference/configure apply 在 dispatch 前消费计划，取消、blocker、重复提交和晚到旧结果不能绕过会话检查，失败后须重新 DryRun。
+- Windows 控制中心菜单返回后回到上次选择所在页并标记；Reference 新增、配置、映射与登记生命周期表单改为单级返回，预览页 B 回到最后一个字段并保留已输入内容，不同动作的 id 不互相预填。
 
 ## [0.3.0] - 2026-09-11
 

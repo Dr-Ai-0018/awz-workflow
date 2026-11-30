@@ -51,6 +51,8 @@ Windows 与 POSIX 默认主菜单语义一致：
 5. `Doctor`：展示 reference root、配置来源、条目状态和离线问题；
 6. `Q`：退出控制中心；子页面使用 `B` 返回。
 
+Windows 返回语义：菜单返回后打开到上次选择所在的页，并在该项旁标记 `‹ 上次选择`。Reference 写入表单的 `:back` 只退一个字段，预览页 `B` 回到最后一个字段，已输入内容保留；离开表单后草稿清除。POSIX 尚未对齐。
+
 当前控制中心的全局 Reference 浏览、项目 mapping 与 Doctor 页面只读，refresh 页面不会提供 apply。`配置 Reference root`、项目 `map/unmap/context`、Reference `add`、fast-forward `update`、`unregister`、`trash` 与 `restore` 已接入统一的 DryRun、planHash、明确确认和 transaction 保护。永久 `purge` 尚未开放。
 
 ## Windows 初始化子流程

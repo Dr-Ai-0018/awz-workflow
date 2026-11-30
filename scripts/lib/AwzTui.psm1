@@ -284,23 +284,34 @@ function Select-AwzTuiOption {
         [object[]]$Options,
         [string]$Step,
         [switch]$Compact,
-        [switch]$AllowBack
+        [switch]$AllowBack,
+        [string]$SelectedValue = ""
     )
 
     $errorMessage = ""
     $pageSize = if ($Compact) { 10 } else { 4 }
     $page = 0
+    $selectedIndex = -1
+    if ($SelectedValue) {
+        for ($i = 0; $i -lt $Options.Count; $i++) {
+            if ([string]$Options[$i].Value -ceq $SelectedValue) { $selectedIndex = $i; break }
+        }
+    }
+    # Return to the page holding the previous choice; an unknown value falls back to page one.
+    if ($selectedIndex -ge 0) { $page = [Math]::Floor($selectedIndex / $pageSize) }
     $pageCount = [Math]::Max(1, [Math]::Ceiling($Options.Count / $pageSize))
     while ($true) {
         $content = [System.Collections.Generic.List[string]]::new()
         $start = $page * $pageSize
         $end = [Math]::Min($Options.Count, $start + $pageSize)
         for ($i = $start; $i -lt $end; $i++) {
+            $marker = if ($i -eq $selectedIndex) { "  ‹ 上次选择" } else { "" }
             if ($Compact) {
-                $content.Add("[$($i + 1)]  $($Options[$i].Label)  ·  $($Options[$i].Description)")
+                # Keep the marker beside the label so narrow-width truncation of the description cannot hide it.
+                $content.Add("[$($i + 1)]  $($Options[$i].Label)$marker  ·  $($Options[$i].Description)")
             }
             else {
-                $content.Add("[$($i + 1)]  $($Options[$i].Label)")
+                $content.Add("[$($i + 1)]  $($Options[$i].Label)$marker")
                 $content.Add("     $($Options[$i].Description)")
                 $content.Add("")
             }

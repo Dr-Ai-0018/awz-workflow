@@ -198,7 +198,8 @@ try {
     Assert-Rejected { Invoke-ReferencePlanApply -ReferenceCli $reference -Arguments @("context", "--project", "E:\fixture one") -Title "fixture" -AcceptedExitCodes @(0, 1) } "no applicable plan"
     Assert-True ((& $core { $script:Calls }) -eq ($before + 1)) "Blocked review dispatched apply"
 
-    function Read-AwzTuiText { param($Title, $Label, $Value, $Hint, $Step) $script:ConfigureInputs.Dequeue() }
+    # Preview B re-opens the depth field; an exhausted queue leaves the form instead of throwing.
+    function Read-AwzTuiText { param($Title, $Label, $Value, $Hint, $Step) if ($script:ConfigureInputs.Count) { $script:ConfigureInputs.Dequeue() } else { "__AWZ_EXIT__" } }
     function Show-AwzReadOnlyPage { param($Title, $Subtitle, $Content, $Step) $script:LastPageTitle = $Title; "back" }
     foreach ($choice in @("A", "B", "Q", "EOF")) {
         Reset-Session

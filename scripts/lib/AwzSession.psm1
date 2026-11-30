@@ -32,8 +32,12 @@ function New-AwzSessionState {
         SchemaVersion = 1
         Route = "HOME"
         BackStack = [System.Collections.Generic.List[string]]::new()
+        # Focus stays inert until cursor navigation exists (P4); numbered input has no focus distinct from selection.
         Focus = "menu"
-        Selection = $null
+        # Last chosen option per route; a value missing from the current options is ignored by the renderer.
+        Selection = @{}
+        # In-progress form input per form key; owned by the form handler and cleared when it leaves.
+        FormDrafts = @{}
         ProjectContext = [pscustomobject]@{
             TargetPath = ""
             ProjectName = ""
@@ -118,9 +122,35 @@ function Set-AwzSessionProjectContext {
 
 function Set-AwzSessionLibraryContext {
     param([Parameter(Mandatory)] [pscustomobject]$State, [string]$ReferenceRoot)
+    if ($State.LibraryContext.ReferenceRoot -cne $ReferenceRoot) {
+        # Reference ids belong to one library; never carry a selection into another root.
+        $State.LibraryContext.SelectedId = ""
+    }
     $State.LibraryContext.ReferenceRoot = $ReferenceRoot
     Update-AwzSessionScope -State $State
     return $State
+}
+
+function Get-AwzSessionSelection {
+    param([Parameter(Mandatory)] [pscustomobject]$State, [Parameter(Mandatory)] [string]$Route)
+    if ($State.Selection.ContainsKey($Route)) { return [string]$State.Selection[$Route] }
+    return ""
+}
+
+function Set-AwzSessionSelection {
+    param([Parameter(Mandatory)] [pscustomobject]$State, [Parameter(Mandatory)] [string]$Route, [string]$Value)
+    $State.Selection[$Route] = $Value
+}
+
+function Get-AwzSessionFormDraft {
+    param([Parameter(Mandatory)] [pscustomobject]$State, [Parameter(Mandatory)] [string]$Form)
+    if (-not $State.FormDrafts.ContainsKey($Form)) { $State.FormDrafts[$Form] = @{} }
+    return $State.FormDrafts[$Form]
+}
+
+function Clear-AwzSessionFormDraft {
+    param([Parameter(Mandatory)] [pscustomobject]$State, [Parameter(Mandatory)] [string]$Form)
+    $State.FormDrafts.Remove($Form)
 }
 
 function Set-AwzSessionPlanStale {
@@ -328,6 +358,10 @@ Export-ModuleMember -Function @(
     "Set-AwzSessionDraft",
     "Set-AwzSessionProjectContext",
     "Set-AwzSessionLibraryContext",
+    "Get-AwzSessionSelection",
+    "Set-AwzSessionSelection",
+    "Get-AwzSessionFormDraft",
+    "Clear-AwzSessionFormDraft",
     "Set-AwzSessionPlanStale",
     "Update-AwzSessionScope",
     "New-AwzSessionRequest",
