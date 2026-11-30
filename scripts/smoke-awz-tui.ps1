@@ -192,13 +192,13 @@ try {
         Import-Module $sessionModule -Force
         $state = New-AwzSessionState -ReferenceRoot "E:\Smoke\references"
         Set-AwzSessionRoute -State $state -Route "REFERENCE" -Push | Out-Null
-        Set-AwzSessionDraft -State $state -Target "E:\Smoke\project" -Project "Smoke" -LicenseOwner "Owner" -Mode "New" -Refresh $false | Out-Null
+        (Get-AwzSessionFormDraft -State $state -Form "init")["project"] = "Smoke"
         $request = New-AwzSessionRequest -State $state
         $allowed = Resolve-AwzCoreInvocation -ScriptPath $referenceCli -Arguments @("list") -AllowedScriptPaths @($referenceCli)
         [pscustomobject]@{
             Route = $state.Route
             BackStack = $state.BackStack.Count
-            Draft = $state.Draft.Project
+            Draft = (Get-AwzSessionFormDraft -State $state -Form "init")["project"]
             RequestId = [bool]$request.RequestId
             Scope = [bool]$request.ScopeFingerprint
             Operation = $allowed.Operation

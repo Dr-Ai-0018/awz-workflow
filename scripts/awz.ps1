@@ -189,104 +189,115 @@ function Invoke-ScriptedFlow {
 function Invoke-InitializationWizard {
     param(
         [string]$InitializerPath,
-        [string]$InitialMode = "",
-        [string]$DraftTarget = "",
-        [string]$DraftProject = "",
-        [string]$DraftLicenseOwner = "",
-        [ValidateSet("target", "project", "license")]
-        [string]$StartStage = "target"
+        [string]$InitialMode = ""
     )
 
-    try {
-        $selectedMode = $InitialMode
-        while ($true) {
-        if (-not $selectedMode) {
-            $selectedMode = Select-AwzTuiOption -Title "选择工作模式" -Subtitle "新项目与已有项目采用完全不同的安全边界" -Step "01 [模式]  ───   02  信息   ───   03  预览   ───   04  执行" -Options @(
+    $form = "init"
+    $draft = Get-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    $infoStep = "01  模式   ───   02 [信息]  ───   03  预览   ───   04  执行"
+    $mainSteps = @(
+        New-AwzFormStep "mode" {
+            param($d)
+            Select-AwzTuiOption -Title "选择工作模式" -Subtitle "新项目与已有项目采用完全不同的安全边界" -Step "01 [模式]  ───   02  信息   ───   03  预览   ───   04  执行" -Options @(
                 [pscustomobject]@{ Label = "创建新项目"; Description = "仅允许不存在或完全为空的目标目录"; Value = "New" },
                 [pscustomobject]@{ Label = "接入已有项目"; Description = "显式保留项目自有文件，只补充 AWZ 基线"; Value = "Existing" }
-            ) -AllowBack
-            if (-not $selectedMode -or $selectedMode -eq "__AWZ_BACK__") { return }
+            ) -AllowBack -SelectedValue ([string]$d["mode"])
         }
-
-        $target = $DraftTarget
-        if ($StartStage -eq "target") {
-            $target = Read-AwzTuiText -Title "项目位置" -Label "目标目录" -Value $DraftTarget -Hint "示例：E:\Project\My App" -Step "01  模式   ───   02 [信息]  ───   03  预览   ───   04  执行" -Required -AllowBack -ExitOnQuit
-            if ($target -eq "__AWZ_BACK__") { $selectedMode = ""; $StartStage = "target"; continue }
-            if (-not $target -or $target -eq "__AWZ_EXIT__") { return }
-            $DraftTarget = $target
+        New-AwzFormStep "target" {
+            param($d)
+            Read-AwzTuiText -Title "项目位置" -Label "目标目录" -Value ([string]$d["target"]) -Hint "示例：E:\Project\My App" -Step $infoStep -Required -AllowBack -ExitOnQuit
         }
-
-        $trimmedTarget = $target.TrimEnd([char[]]@('\', '/'))
-        $defaultProject = Split-Path -Leaf $trimmedTarget
-        $projectDefault = if ($DraftProject) { $DraftProject } else { $defaultProject }
-        $project = $DraftProject
-        if ($StartStage -in @("target", "project")) {
-            $project = Read-AwzTuiText -Title "项目身份" -Label "项目名称" -Value $projectDefault -Hint "可直接按 Enter 使用目录名" -Step "01  模式   ───   02 [信息]  ───   03  预览   ───   04  执行" -Required -AllowBack -ExitOnQuit
-            if ($project -eq "__AWZ_BACK__") { $StartStage = "target"; continue }
-            if (-not $project -or $project -eq "__AWZ_EXIT__") { return }
-            $DraftProject = $project
+        New-AwzFormStep "project" {
+            param($d)
+            $projectDefault = if ($d.ContainsKey("project")) { [string]$d["project"] } else { Split-Path -Leaf ([string]$d["target"]).TrimEnd([char[]]@('\', '/')) }
+            Read-AwzTuiText -Title "项目身份" -Label "项目名称" -Value $projectDefault -Hint "可直接按 Enter 使用目录名" -Step $infoStep -Required -AllowBack -ExitOnQuit
         }
+        New-AwzFormStep "license" {
+            param($d)
+            $licenseDefault = if ($d.ContainsKey("license")) { [string]$d["license"] } else { $script:Owner }
+            Read-AwzTuiText -Title "许可证信息" -Label "MIT License Owner" -Value $licenseDefault -Hint "只用于生成新项目 LICENSE" -Step $infoStep -Required -AllowBack -ExitOnQuit
+        }
+    )
+    $refreshStep = New-AwzFormStep "refresh" {
+        param($d)
+        Select-AwzTuiOption -Title "已有项目策略" -Subtitle "项目自有根文件始终受保护" -Step $infoStep -Options @(
+            [pscustomobject]@{ Label = "只补充缺失文件"; Description = "推荐；不会覆盖任何已存在文件"; Value = "Preserve" },
+            [pscustomobject]@{ Label = "刷新 AWZ 指导文件"; Description = "仅更新 AGENTS、CLAUDE 与 agent-room 模板"; Value = "Refresh" }
+        ) -AllowBack -SelectedValue ([string]$d["refresh"])
+    }
 
-        $licenseDefault = if ($DraftLicenseOwner) { $DraftLicenseOwner } else { $script:Owner }
-        $licenseOwner = Read-AwzTuiText -Title "许可证信息" -Label "MIT License Owner" -Value $licenseDefault -Hint "只用于生成新项目 LICENSE" -Step "01  模式   ───   02 [信息]  ───   03  预览   ───   04  执行" -Required -AllowBack -ExitOnQuit
-        if ($licenseOwner -eq "__AWZ_BACK__") { $StartStage = "project"; continue }
-        if (-not $licenseOwner -or $licenseOwner -eq "__AWZ_EXIT__") { return }
-        $DraftLicenseOwner = $licenseOwner
+    try {
+        # A mode chosen on the home menu skips the mode page; back from the target still reaches it.
+        if ($InitialMode -and -not $draft.ContainsKey("mode")) { $draft["mode"] = $InitialMode }
+        $formStart = if ($draft.ContainsKey("mode")) { 1 } else { 0 }
+        $stage = "form"
+        while ($true) {
+            if ($stage -eq "form") {
+                $formResult = Invoke-AwzFormSteps -Draft $draft -Steps $mainSteps -StartIndex $formStart
+                if ($formResult -ne "done") { return }
+                $formStart = $mainSteps.Count - 1
+                if ($draft["mode"] -eq "Existing") { $stage = "refresh" } else { $draft.Remove("refresh"); $stage = "review" }
+            }
+            if ($stage -eq "refresh") {
+                $formResult = Invoke-AwzFormSteps -Draft $draft -Steps @($refreshStep)
+                if ($formResult -eq "exit") { return }
+                if ($formResult -eq "back") { $stage = "form"; continue }
+                $stage = "review"
+            }
+            # Review, log and confirmation return to the field answered last: the strategy page for Existing, the license otherwise.
+            $lastInputStage = if ($draft["mode"] -eq "Existing") { "refresh" } else { "form" }
+            $selectedMode = $draft["mode"]
+            $target = $draft["target"]
+            $project = $draft["project"]
+            $licenseOwner = $draft["license"]
+            $refresh = $draft["refresh"] -eq "Refresh"
 
-        $refresh = $false
-        if ($selectedMode -eq "Existing") {
-            $refreshChoice = Select-AwzTuiOption -Title "已有项目策略" -Subtitle "项目自有根文件始终受保护" -Step "01  模式   ───   02 [信息]  ───   03  预览   ───   04  执行" -Options @(
-                [pscustomobject]@{ Label = "只补充缺失文件"; Description = "推荐；不会覆盖任何已存在文件"; Value = "Preserve" },
-                [pscustomobject]@{ Label = "刷新 AWZ 指导文件"; Description = "仅更新 AGENTS、CLAUDE 与 agent-room 模板"; Value = "Refresh" }
+            $params = New-InitParams -Target $target -Project $project -LicenseOwner $licenseOwner -SelectedMode $selectedMode -Refresh $refresh
+            Show-AwzTuiFrame -Title "正在生成变更计划" -Subtitle "只读检查，不会创建或修改文件" -Content @("", "                 ◇  ANALYZING TARGET", "", "                 检查目录、模板与 Git 前置条件…") -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行" -Footer "请稍候"
+            $preview = @(& $InitializerPath @params -DryRun *>&1 | ForEach-Object { $_.ToString() })
+            $logResult = Show-AwzTuiLog -Title "DryRun 检查完成" -Subtitle "以下是将要发生的全部变更" -Lines $preview -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行"
+            if ($logResult -eq "__AWZ_EXIT__") { return }
+            if ($logResult -eq "__AWZ_BACK__") { $stage = $lastInputStage; continue }
+            $apply = Show-AwzTuiPreview -PreviewLines $preview -Target $target -Project $project -SelectedMode $selectedMode -Refresh $refresh
+            if ($apply -eq "__AWZ_BACK__") { $stage = $lastInputStage; continue }
+            if ($apply -ne "__AWZ_APPLY__") { return }
+
+            if ($selectedMode -eq "Existing" -and $refresh) {
+                $confirmation = Read-AwzTuiText -Title "高风险确认" -Label "输入 APPLY 继续刷新 AWZ 指导文件" -Hint "README、LICENSE、.gitignore 与 .env.example 仍不会被覆盖" -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]" -Required -AllowBack -ExitOnQuit
+                if ($confirmation -eq "__AWZ_BACK__") { $stage = $lastInputStage; continue }
+                if ($confirmation -cne "APPLY") { return }
+            }
+
+            Show-AwzTuiFrame -Title "正在应用" -Subtitle "底层初始化器正在执行已预览的计划" -Content @("", "                 ◆  APPLYING BASELINE", "", "                 写入模板并验证 Git 状态…") -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]" -Footer "请勿关闭终端"
+            $applyOutput = @(& $InitializerPath @params *>&1 | ForEach-Object { $_.ToString() })
+            $applyLogResult = Show-AwzTuiLog -Title "初始化已执行" -Subtitle "以下是本次实际写入与创建的结果" -Lines $applyOutput -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]"
+            if ($applyLogResult -eq "__AWZ_EXIT__") { return }
+            $gitStatus = @()
+            if (Test-Path -LiteralPath (Join-Path $target ".git")) {
+                $gitStatus = @(& git -C $target status --short 2>&1 | ForEach-Object { $_.ToString() })
+            }
+            $content = @(
+                "✓ 操作完成",
+                "",
+                "目标   $target",
+                "模式   $selectedMode",
+                "写入日志   $($applyOutput.Count) 行",
+                "Git 待提交   $($gitStatus.Count) 项",
+                "",
+                "下一步：进入项目目录并检查 git status"
             )
-            if ($refreshChoice -eq "__AWZ_BACK__") { $StartStage = "license"; continue }
-            if (-not $refreshChoice) { return }
-            $refresh = $refreshChoice -eq "Refresh"
-        }
-
-        $params = New-InitParams -Target $target -Project $project -LicenseOwner $licenseOwner -SelectedMode $selectedMode -Refresh $refresh
-        Show-AwzTuiFrame -Title "正在生成变更计划" -Subtitle "只读检查，不会创建或修改文件" -Content @("", "                 ◇  ANALYZING TARGET", "", "                 检查目录、模板与 Git 前置条件…") -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行" -Footer "请稍候"
-        $preview = @(& $InitializerPath @params -DryRun *>&1 | ForEach-Object { $_.ToString() })
-        $logResult = Show-AwzTuiLog -Title "DryRun 检查完成" -Subtitle "以下是将要发生的全部变更" -Lines $preview -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行"
-        if ($logResult -eq "__AWZ_EXIT__") { return }
-        if ($logResult -eq "__AWZ_BACK__") { $StartStage = "license"; continue }
-        $apply = Show-AwzTuiPreview -PreviewLines $preview -Target $target -Project $project -SelectedMode $selectedMode -Refresh $refresh
-        if ($apply -eq "__AWZ_BACK__") { $StartStage = "license"; continue }
-        if ($apply -ne "__AWZ_APPLY__") { return }
-
-        if ($selectedMode -eq "Existing" -and $refresh) {
-            $confirmation = Read-AwzTuiText -Title "高风险确认" -Label "输入 APPLY 继续刷新 AWZ 指导文件" -Hint "README、LICENSE、.gitignore 与 .env.example 仍不会被覆盖" -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]" -Required -AllowBack -ExitOnQuit
-            if ($confirmation -eq "__AWZ_BACK__") { $StartStage = "license"; continue }
-            if ($confirmation -cne "APPLY") { return }
-        }
-
-        Show-AwzTuiFrame -Title "正在应用" -Subtitle "底层初始化器正在执行已预览的计划" -Content @("", "                 ◆  APPLYING BASELINE", "", "                 写入模板并验证 Git 状态…") -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]" -Footer "请勿关闭终端"
-        $applyOutput = @(& $InitializerPath @params *>&1 | ForEach-Object { $_.ToString() })
-        $applyLogResult = Show-AwzTuiLog -Title "初始化已执行" -Subtitle "以下是本次实际写入与创建的结果" -Lines $applyOutput -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]"
-        if ($applyLogResult -eq "__AWZ_EXIT__") { return }
-        $gitStatus = @()
-        if (Test-Path -LiteralPath (Join-Path $target ".git")) {
-            $gitStatus = @(& git -C $target status --short 2>&1 | ForEach-Object { $_.ToString() })
-        }
-        $content = @(
-            "✓ 操作完成",
-            "",
-            "目标   $target",
-            "模式   $selectedMode",
-            "写入日志   $($applyOutput.Count) 行",
-            "Git 待提交   $($gitStatus.Count) 项",
-            "",
-            "下一步：进入项目目录并检查 git status"
-        )
-        Show-AwzTuiFrame -Title "项目已准备就绪" -Subtitle "AWZ Workflow baseline applied successfully" -Content $content -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [完成]" -Footer "按 Enter 返回终端"
-        Read-Host "按 Enter 返回终端" | Out-Null
-        return
+            Show-AwzTuiFrame -Title "项目已准备就绪" -Subtitle "AWZ Workflow baseline applied successfully" -Content $content -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [完成]" -Footer "按 Enter 返回终端"
+            Read-Host "按 Enter 返回终端" | Out-Null
+            return
         }
     }
     catch {
         $message = $_.Exception.Message
         Show-AwzTuiFrame -Title "操作未执行" -Subtitle "安全检查或初始化过程返回错误" -Content @("✕ $message", "", "没有通过预览的计划不会进入执行阶段。", "请检查目标路径或改用 Existing 模式。") -Step "01  模式   ───   02  信息   ───   03 [阻止]  ───   04  执行" -Footer "按 Enter 返回终端"
         Read-Host "按 Enter 返回终端" | Out-Null
+    }
+    finally {
+        Clear-AwzSessionFormDraft -State $script:AwzSession -Form $form
     }
 }
 
@@ -633,13 +644,21 @@ function Invoke-ReferenceCheckUpdate {
 function Invoke-ReferenceUpdate {
     param([string]$ReferenceCli)
 
-    $referenceId = Read-AwzTuiText -Title "更新 Reference" -Label "Reference id" -Hint "只允许 fast-forward；dirty、detached 或 diverged 仓库会被阻止" -Step "HOME  ───  REFERENCE  ───  [UPDATE]" -Required -AllowBack -ExitOnQuit
-    if ($referenceId -eq "__AWZ_EXIT__") { return "exit" }
-    if ($referenceId -eq "__AWZ_BACK__") { return "back" }
+    $form = "reference.update"
+    $draft = Get-AwzSessionFormDraft -State $script:AwzSession -Form $form
+    $idStep = New-AwzFormStep "id" {
+        param($d)
+        Read-AwzTuiText -Title "更新 Reference" -Label "Reference id" -Value ([string]$d["id"]) -Hint "只允许 fast-forward；dirty、detached 或 diverged 仓库会被阻止" -Step "HOME  ───  REFERENCE  ───  [UPDATE]" -Required -AllowBack -ExitOnQuit
+    }
     try {
-        $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments @("update", "--id", $referenceId) -Title "更新 $referenceId"
+        # Preview B re-opens the id with its value; back from the id returns to the reference center.
+        $applied = "__AWZ_BACK__"
+        while ($applied -eq "__AWZ_BACK__") {
+            $formResult = Invoke-AwzFormSteps -Draft $draft -Steps @($idStep)
+            if ($formResult -ne "done") { return $formResult }
+            $applied = Invoke-ReferencePlanApply -ReferenceCli $ReferenceCli -Arguments @("update", "--id", $draft["id"]) -Title "更新 $($draft["id"])"
+        }
         if ($applied -eq "__AWZ_EXIT__") { return "exit" }
-        if ($applied -eq "__AWZ_BACK__") { return "back" }
         $transaction = $applied.data.transaction
         return Show-AwzReadOnlyPage -Title "Reference 已更新" -Subtitle "fast-forward 与 catalog 刷新完成" -Content @(
             "Reference    $($applied.data.id)",
@@ -653,6 +672,9 @@ function Invoke-ReferenceUpdate {
     }
     catch {
         return Show-AwzReadOnlyPage -Title "Reference 更新结果未知" -Subtitle "无法确认 apply 是否完成" -Content @("✕ $($_.Exception.Message)", "", "请先查看 transaction/recovery，再决定是否重新 DryRun。", "不会自动 reset、stash、覆盖或删除保留仓库。") -Step "HOME  ───  [UPDATE UNKNOWN]"
+    }
+    finally {
+        Clear-AwzSessionFormDraft -State $script:AwzSession -Form $form
     }
 }
 

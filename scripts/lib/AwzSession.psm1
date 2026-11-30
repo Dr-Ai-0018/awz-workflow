@@ -47,13 +47,6 @@ function New-AwzSessionState {
             ReferenceRoot = $ReferenceRoot
             SelectedId = ""
         }
-        Draft = [pscustomobject]@{
-            Target = ""
-            Project = ""
-            LicenseOwner = ""
-            Mode = ""
-            Refresh = $false
-        }
         ActivePlan = $null
         LastResult = $null
         RequestId = [guid]::NewGuid().ToString()
@@ -85,24 +78,6 @@ function Pop-AwzSessionRoute {
     $State.BackStack.RemoveAt($State.BackStack.Count - 1)
     $State.Route = $previous
     return $previous
-}
-
-function Set-AwzSessionDraft {
-    param(
-        [Parameter(Mandatory)] [pscustomobject]$State,
-        [string]$Target,
-        [string]$Project,
-        [string]$LicenseOwner,
-        [string]$Mode,
-        [bool]$Refresh
-    )
-
-    if ($PSBoundParameters.ContainsKey("Target")) { $State.Draft.Target = $Target }
-    if ($PSBoundParameters.ContainsKey("Project")) { $State.Draft.Project = $Project }
-    if ($PSBoundParameters.ContainsKey("LicenseOwner")) { $State.Draft.LicenseOwner = $LicenseOwner }
-    if ($PSBoundParameters.ContainsKey("Mode")) { $State.Draft.Mode = $Mode }
-    if ($PSBoundParameters.ContainsKey("Refresh")) { $State.Draft.Refresh = $Refresh }
-    return $State
 }
 
 function Set-AwzSessionProjectContext {
@@ -355,7 +330,6 @@ Export-ModuleMember -Function @(
     "New-AwzSessionState",
     "Set-AwzSessionRoute",
     "Pop-AwzSessionRoute",
-    "Set-AwzSessionDraft",
     "Set-AwzSessionProjectContext",
     "Set-AwzSessionLibraryContext",
     "Get-AwzSessionSelection",

@@ -168,4 +168,64 @@ Assert-True ($script:TextSeen[2].Value -eq "1" -and $script:TextSeen.Count -eq 3
 $applied = @(Get-AppliedArguments)
 Assert-True ($result -eq "back" -and ($applied[0] -join " ") -match "^configure --root E:\\root --depth 3 --plan-hash") "Configure applied different input or re-opened after its receipt"
 
+# Update: preview B keeps the id; the applied id is the reviewed one.
+Reset-Fixture
+Add-Inputs $script:TextInputs @("ref-u", "ref-u")
+Add-Inputs $script:KeyInputs @("B", "A")
+Invoke-ReferenceUpdate -ReferenceCli $reference | Out-Null
+$applied = @(Get-AppliedArguments)
+Assert-True ($script:TextSeen[1].Value -eq "ref-u" -and $applied.Count -eq 1 -and ($applied[0] -join " ") -match "^update --id ref-u --plan-hash") "Update preview back lost its id or applied different input"
+Assert-True (-not $script:AwzSession.FormDrafts.ContainsKey("reference.update")) "Update draft outlived its form"
+
+# Init wizard: a fixture initializer echoes its parameters, so the log shows exactly what would run.
+$initializer = Join-Path ([System.IO.Path]::GetTempPath()) ("awz-nav-init-" + [guid]::NewGuid().ToString("N") + ".ps1")
+Set-Content -LiteralPath $initializer -Encoding ASCII -Value @'
+param([string]$TargetPath, [string]$ProjectName, [string]$Owner, [string]$Mode, [switch]$Force, [switch]$DryRun)
+"fixture target=$TargetPath project=$ProjectName owner=$Owner mode=$Mode force=$Force dryrun=$DryRun"
+'@
+function Show-AwzTuiLog { param($Title, $Subtitle, $Lines, $Step) $script:LogsSeen.Add(($Lines -join "`n")); if ($script:LogInputs.Count) { $script:LogInputs.Dequeue() } else { "__AWZ_EXIT__" } }
+function Show-AwzTuiPreview { param($PreviewLines, $Target, $Project, $SelectedMode, $Refresh) if ($script:PreviewInputs.Count) { $script:PreviewInputs.Dequeue() } else { "__AWZ_EXIT__" } }
+function Read-Host { param($Prompt) "" }
+function Reset-InitFixture {
+    Reset-Fixture
+    $script:LogsSeen = [System.Collections.Generic.List[string]]::new()
+    $script:LogInputs = [System.Collections.Generic.Queue[string]]::new()
+    $script:PreviewInputs = [System.Collections.Generic.Queue[string]]::new()
+}
+try {
+    # Existing: preview B returns to the strategy page, strategy back returns to the license, all values kept.
+    Reset-InitFixture
+    Add-Inputs $script:TextInputs @("E:\fixture\existing", "Existing App", "Owner A", "Owner B")
+    Add-Inputs $script:ChoiceInputs @("Refresh", "__AWZ_BACK__", "Preserve")
+    Add-Inputs $script:LogInputs @("__AWZ_CONTINUE__", "__AWZ_CONTINUE__", "__AWZ_CONTINUE__")
+    Add-Inputs $script:PreviewInputs @("__AWZ_BACK__", "__AWZ_APPLY__")
+    Invoke-InitializationWizard -InitializerPath $initializer -InitialMode "Existing"
+    Assert-True ($script:TextSeen[1].Value -eq "existing") "Project default did not follow the target directory"
+    Assert-True ($script:SelectSeen[1].Selected -eq "Refresh") "Preview back did not return to the strategy page with its choice"
+    Assert-True ($script:TextSeen[3].Value -eq "Owner A") "Strategy back did not return to the license with its draft"
+    Assert-True ($script:SelectSeen[2].Selected -eq "Refresh" -and $script:LogsSeen.Count -eq 3) "Strategy page lost its choice or the log count changed"
+    Assert-True ($script:LogsSeen[2] -match "project=Existing App owner=Owner B mode=Existing force=False dryrun=False") "Apply ran different input than the reviewed form"
+    Assert-True (-not $script:AwzSession.FormDrafts.ContainsKey("init")) "Init draft outlived the wizard"
+
+    # High-risk confirmation back returns to the strategy page and never applies.
+    Reset-InitFixture
+    Add-Inputs $script:TextInputs @("E:\fixture\existing", "Existing App", "Owner A", "__AWZ_BACK__")
+    Add-Inputs $script:ChoiceInputs @("Refresh", "Q")
+    Add-Inputs $script:LogInputs @("__AWZ_CONTINUE__")
+    Add-Inputs $script:PreviewInputs @("__AWZ_APPLY__")
+    Invoke-InitializationWizard -InitializerPath $initializer -InitialMode "Existing"
+    Assert-True ($script:SelectSeen[1].Selected -eq "Refresh" -and $script:LogsSeen.Count -eq 1 -and $script:LogsSeen[0] -match "force=True dryrun=True") "Confirmation back applied or left the strategy page"
+
+    # New from the home menu: back from the target reaches the mode page with New remembered.
+    Reset-InitFixture
+    Add-Inputs $script:TextInputs @("__AWZ_BACK__")
+    Add-Inputs $script:ChoiceInputs @("Q")
+    Invoke-InitializationWizard -InitializerPath $initializer -InitialMode "New"
+    Assert-True ($script:SelectSeen.Count -eq 1 -and $script:SelectSeen[0].Selected -eq "New" -and $script:LogsSeen.Count -eq 0) "Back from the target did not reach the remembered mode"
+    Assert-True (-not $script:AwzSession.FormDrafts.ContainsKey("init")) "Init draft outlived a cancelled wizard"
+}
+finally {
+    Remove-Item -LiteralPath $initializer -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host "AWZ navigation tests passed ($script:checks assertions)"
