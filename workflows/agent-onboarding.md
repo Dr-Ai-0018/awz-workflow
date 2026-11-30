@@ -23,7 +23,7 @@
 
 1. **探测**：核对真实目录/代码、Git/dirty state、OS 与 shell、编码/行尾、实际 runtime/package manager、启动和验证入口。
 2. **必要沉淀**：稳定环境与项目事实写入 `docs/references/README.md`；当前阶段、owner、范围和阻塞写入 status。已有且仍有效的事实不重复制造副本。
-3. **锁定主线**：建立一个由 status 指向的主 checklist；普通计划放 `docs/plans/`，专项 review 可放 `docs/agent-room/reviews/`。副清单只服务确实独立的切片，并反向链接主清单。
+3. **锁定主线**：建立一个由 status 指向的主 checklist，主清单负责导航和状态；每个阶段可以有一份子清单，放 `docs/plans/checklists/` 并反向链接主清单。专项 review 可放 `docs/agent-room/reviews/`。粒度规则见 `workflows/planning.md`。
 4. **实现与验证**：按主 checklist 小步推进、验证、review 和收口。
 
 低风险单步任务、纯回答或已有可信环境基线的重复操作，可以省略无意义的探测与写回。环境、编码与文本写入细则按需读取 `workflows/verification-baseline.md`。
@@ -79,6 +79,10 @@ review、audit、debug、hardening：
 - `docs/references/reference-context.md`（存在时）
 - `workflows/reference-library.md`
 
+多阶段规划、checklist、想法池、决策日志：
+
+- `workflows/planning.md`
+
 需求、偏好、边界规则不确定：
 
 - `requirements/awz-workflow-v0.1.md`
@@ -112,6 +116,8 @@ Checkpoint 是人为选择的语义边界，不是 token 阈值，也不替代 H
 
 新 Agent 或新会话恢复时，按 `AGENTS.md` → `README.md` → `docs/agent-room/status.md` → status 指向的 references/decision/handoff/review/plan → 当前任务 guide 读取。没有明确指针时，不为“补上下文”遍历旧聊天和历史草稿。
 
+换会话交接时，在项目自己的目录里开新会话，不在别的仓库里跨区干活；交接 prompt 保持简洁，只写阅读顺序、当前阶段和规矩，细节指向仓库文档。
+
 ## 信息归属与单一来源
 
 | 内容 | 应放位置 | 不应复制到 |
@@ -121,11 +127,12 @@ Checkpoint 是人为选择的语义边界，不是 token 阈值，也不替代 H
 | 本地稳定背景、约束、术语、资料证据 | `docs/references/README.md` | status、notes |
 | 当前阶段、owner、dirty state、阻塞项 | `docs/agent-room/status.md` | README、长期背景副本 |
 | 特定任务的操作方法 | `docs/agent-room/guides/` | `AGENTS.md` 全量复制 |
-| 当前主线、阶段计划与验收项 | status 指向的唯一主 checklist；普通计划用 `docs/plans/`，专项 review 可用 `docs/agent-room/reviews/` | room 普通聊天、多份平行主计划 |
-| 方案取舍及原因 | decision/ADR | 代码注释长篇复述 |
+| 当前主线、阶段计划与验收项 | status 指向的唯一主 checklist；阶段子清单放 `docs/plans/checklists/`，专项 review 可用 `docs/agent-room/reviews/` | room 普通聊天、多份平行主计划 |
+| 未来想法与功能点子 | `docs/plans/idea-pool.md` | 当前版本设计稿 |
+| 方案取舍及原因 | `docs/agent-room/decisions/decisions.md` 日志；重大取舍另开 decision/ADR | 代码注释长篇复述 |
 | 可清理产物、截图、实验与日志 | `temp/` | docs 正文、git |
 
-同一规则出现两次时，保留离执行位置最近且职责最稳定的一份，其余位置只留链接。规则已能通过 lint、test、schema 或脚本强制时，文档保留意图与入口，不复制实现细节。
+同一规则出现两次时，保留离执行位置最近且职责最稳定的一份，其余位置只留链接。规则已能通过 lint、test、schema 或脚本强制时，文档保留意图与入口，不复制实现细节。文档只描述现状，每个文件开头写“何时读”，细则见 `workflows/planning.md` 的“文档拆分”。
 
 ## 防止过载
 

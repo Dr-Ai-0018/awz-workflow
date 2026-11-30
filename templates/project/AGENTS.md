@@ -23,7 +23,9 @@
 - 较大任务始终维护一个当前主线和主 checklist；新消息除非明确改变目标，否则按插入请求处理，回应后回到未完成主线。
 - 在 feature 完成、root cause 确认、关键决策落定、实验结束、换 Agent/会话或切换阶段时，按 onboarding 做语义边界收口；不按 token 数触发，也不机械填写无关文档。
 - 能运行真实验证就运行；无法验证时说明未验证项、原因和风险。
-- 不打印、提交或完整复述 secret、token、cookie、私有 URL 和真实 `.env`。
+- 不打印、提交或完整复述 secret、token、cookie、私有 URL 和真实 `.env`；公开仓库和公开文档不写真实内网地址、主机名和机器代号。
+- 转述评审或调研结论时，用自己的理解按问题所在层重讲：出了什么事、为什么、怎么改；不贴原话。
+- 用户说“以后记得 X”时，记进记忆或规则并简短确认，不当场展开一大堆内容。
 - 默认不提交 `.codex/`、`.claude/`、`.vscode/`、`AGENTS.md`、`CLAUDE.md`、`docs/`、`temp/`、`.env` 或 `.env.*`；`.env.example` 应保持可提交且只含示例值。
 - CAPTCHA、MFA、password、secret rotation、破坏性数据操作、大范围架构重写、新增 heavyweight production dependency 时停下等待用户；递归删除或清理计算路径时按 onboarding 读取安全指南。
 - 重要结论不能只留在 ignored 本地文档；需要长期共享时提升到代码、README、正式文档、ADR、issue 或 PR。
@@ -33,7 +35,7 @@
 - `README.md`：公开且持久的项目目标、安装、运行和验证入口。
 - `docs/references/`：本地稳定项目背景、人工资料索引和生成的 Reference Library context，不记录每日任务进度，也不存放第三方 clone。
 - `docs/agent-room/`：当前状态、owner、handoff、review、决策草稿和 append-only room ledger。
-- `docs/plans/`：阶段计划与 checklist。
+- `docs/plans/`：主 checklist、阶段子清单和想法池 `idea-pool.md`。
 - `temp/`：可清理的任务产物、实验、日志和截图。
 - `.awz/references.json`：可提交、机器无关的外部源码 reference 映射。
 
@@ -49,6 +51,7 @@
 - 多 Agent 协作先读 status 的 owner 表；不要擅自编辑其他 Agent 的范围。
 - `room.ndjson` 只能通过 `docs/agent-room/room-ledger.py append` 写入；历史修正只能追加 `amend`。
 - 默认分支为 `main`；中大型阶段使用短生命周期 topic branch；commit 按 logical change 切分。
+- Agent 可以自主 commit；push、打 tag 和改动远端分支只在用户明确要求时执行。
 - 禁止 AI attribution，使用环境中已有的 git 用户名和邮箱。
 - commit 格式：`type: 中文一句话概括`，body 使用 `1. **关键词**：具体改动点`。
 

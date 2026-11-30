@@ -39,3 +39,8 @@ commit body：
 - 不要把不相关文件和多个主题塞进同一个 commit；
 - 阶段性工作可以拆成骨架、核心实现、测试验证、文档/清理；
 - 大版本更新用 milestone、release checklist 或 tag 标注，不靠超大 commit 承载全部语义。
+
+## 提交与推送权限
+
+- Agent 可以按 logical change 自主 commit，工作区脏改动按主题拆开提交。
+- push、打 tag、删除或改写远端分支只在用户明确要求时执行；一次授权只对当次有效。
