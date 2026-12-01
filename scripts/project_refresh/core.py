@@ -43,11 +43,9 @@ MANAGED_TEMPLATES: Tuple[ManagedTemplate, ...] = (
     ManagedTemplate("guides/blockers-and-safety.md", "docs/agent-room/guides/blockers-and-safety.md"),
     ManagedTemplate("guides/review.md", "docs/agent-room/guides/review.md"),
     ManagedTemplate("guides/room-ledger.md", "docs/agent-room/guides/room-ledger.md"),
-    ManagedTemplate("guides/planning.md", "docs/agent-room/guides/planning.md"),
     ManagedTemplate("handoff.template.md", "docs/agent-room/handoffs/handoff.template.md"),
     ManagedTemplate("review-checklist.template.md", "docs/agent-room/reviews/review-checklist.template.md"),
     ManagedTemplate("decision-record.template.md", "docs/agent-room/decisions/decision-record.template.md"),
-    ManagedTemplate("checklist.template.md", "docs/plans/checklist.template.md"),
     ManagedTemplate("release-checklist.template.md", "docs/plans/release-checklist.template.md"),
     ManagedTemplate("temp-layout.md", "temp/README.md"),
 )

@@ -238,14 +238,10 @@ $localFiles = @(
     @{ Source = "guides/blockers-and-safety.md"; Dest = "docs/agent-room/guides/blockers-and-safety.md"; Render = $false },
     @{ Source = "guides/review.md"; Dest = "docs/agent-room/guides/review.md"; Render = $false },
     @{ Source = "guides/room-ledger.md"; Dest = "docs/agent-room/guides/room-ledger.md"; Render = $false },
-    @{ Source = "guides/planning.md"; Dest = "docs/agent-room/guides/planning.md"; Render = $false },
     @{ Source = "agent-status.template.md"; Dest = "docs/agent-room/status.md"; Render = $true; ProtectInExisting = $true },
     @{ Source = "handoff.template.md"; Dest = "docs/agent-room/handoffs/handoff.template.md"; Render = $false },
     @{ Source = "review-checklist.template.md"; Dest = "docs/agent-room/reviews/review-checklist.template.md"; Render = $false },
     @{ Source = "decision-record.template.md"; Dest = "docs/agent-room/decisions/decision-record.template.md"; Render = $false },
-    @{ Source = "decision-log.template.md"; Dest = "docs/agent-room/decisions/decisions.md"; Render = $false; ProtectInExisting = $true },
-    @{ Source = "checklist.template.md"; Dest = "docs/plans/checklist.template.md"; Render = $false },
-    @{ Source = "idea-pool.template.md"; Dest = "docs/plans/idea-pool.md"; Render = $false; ProtectInExisting = $true },
     @{ Source = "release-checklist.template.md"; Dest = "docs/plans/release-checklist.template.md"; Render = $false },
     @{ Source = "temp-layout.md"; Dest = "temp/README.md"; Render = $false }
 )
