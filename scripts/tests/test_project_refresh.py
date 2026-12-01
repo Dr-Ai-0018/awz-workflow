@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -164,6 +165,102 @@ class ProjectRefreshTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ReferenceLibraryError, "Unsafe managed-file manifest path"):
                 scan_refresh(workflow, target)
+
+    @staticmethod
+    def set_line_endings(path: Path, newline: bytes) -> bytes:
+        content = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", newline)
+        path.write_bytes(content)
+        return content
+
+    def set_template_line_endings(self, workflow: Path, newline: bytes) -> None:
+        for managed in MANAGED_TEMPLATES:
+            self.set_line_endings(workflow / "templates" / "project" / managed.source, newline)
+
+    def copy_templates_with_line_endings(self, workflow: Path, target: Path, newline: bytes) -> None:
+        for managed in MANAGED_TEMPLATES:
+            destination = target / managed.destination
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(workflow / "templates" / "project" / managed.source, destination)
+            self.set_line_endings(destination, newline)
+
+    def test_crlf_copy_without_manifest_is_adopted_not_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workflow, target = self.make_fixture(Path(directory))
+            self.set_template_line_endings(workflow, b"\n")
+            self.copy_templates_with_line_endings(workflow, target, b"\r\n")
+            before = (target / "CLAUDE.md").read_bytes()
+
+            scan = scan_refresh(workflow, target)
+            self.assertEqual([], scan["plan"]["blockedBy"])
+            self.assertTrue(all(item["classification"] == "adopt" for item in scan["files"]))
+            self.assertEqual(["write-manifest"], [change["kind"] for change in scan["plan"]["changes"]])
+            apply_refresh(scan, scan["plan"]["planHash"])
+            self.assertEqual(before, (target / "CLAUDE.md").read_bytes())
+
+    def test_line_ending_only_template_difference_is_unchanged_not_update(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workflow, target = self.make_fixture(Path(directory))
+            self.set_template_line_endings(workflow, b"\r\n")
+            self.apply_initial_refresh(workflow, target)
+            self.set_template_line_endings(workflow, b"\n")
+
+            scan = scan_refresh(workflow, target)
+            self.assertEqual([], scan["plan"]["blockedBy"])
+            self.assertEqual([], scan["plan"]["changes"])
+            self.assertTrue(all(item["classification"] == "unchanged" for item in scan["files"]))
+
+    def test_legacy_raw_crlf_manifest_baseline_still_allows_update(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workflow, target = self.make_fixture(Path(directory))
+            self.set_template_line_endings(workflow, b"\r\n")
+            self.copy_templates_with_line_endings(workflow, target, b"\r\n")
+            manifest_path = target / "docs" / "agent-room" / ".awz-manifest.json"
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "workflowVersion": "0.3.0",
+                        "files": [
+                            {
+                                "source": managed.source,
+                                "path": managed.destination,
+                                "appliedSha256": hashlib.sha256(
+                                    (target / managed.destination).read_bytes()
+                                ).hexdigest(),
+                            }
+                            for managed in MANAGED_TEMPLATES
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.set_template_line_endings(workflow, b"\n")
+            source = workflow / "templates" / "project" / "AGENTS.md"
+            source.write_bytes(source.read_bytes() + b"\nnew workflow rule\n")
+
+            scan = scan_refresh(workflow, target)
+            self.assertEqual([], scan["plan"]["blockedBy"])
+            states = {item["path"]: item["classification"] for item in scan["files"]}
+            self.assertEqual("update", states.pop("AGENTS.md"))
+            self.assertTrue(all(state == "unchanged" for state in states.values()))
+            apply_refresh(scan, scan["plan"]["planHash"])
+            self.assertEqual(source.read_bytes(), (target / "AGENTS.md").read_bytes())
+            self.assertEqual([], scan_refresh(workflow, target)["plan"]["changes"])
+
+    def test_real_edit_in_crlf_copy_is_still_a_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workflow, target = self.make_fixture(Path(directory))
+            self.set_template_line_endings(workflow, b"\n")
+            self.apply_initial_refresh(workflow, target)
+            agents = target / "AGENTS.md"
+            content = self.set_line_endings(agents, b"\r\n")
+            agents.write_bytes(content + b"local project rule\r\n")
+
+            scan = scan_refresh(workflow, target)
+            agents_state = next(item for item in scan["files"] if item["path"] == "AGENTS.md")
+            self.assertEqual("conflict", agents_state["classification"])
+            self.assertTrue(scan["plan"]["blockedBy"])
 
     def test_unknown_safe_manifest_entry_is_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
