@@ -96,7 +96,6 @@ awz-workflow-v0.3.0/
 ├─ LICENSE
 ├─ README.md
 ├─ requirements/
-├─ style/
 ├─ workflows/
 ├─ scripts/
 │  ├─ awz.bat
@@ -213,10 +212,7 @@ git status --ignored --short AGENTS.md CLAUDE.md docs temp
 
 ## 最小权限
 
-- 设计和部署都按普通用户权限来做：程序与日志放用户目录，常驻靠 crontab 或用户级服务。
-- 即使能拿到 root 或 sudo，也只作为兜底手段，不当作运行前提。
-- 默认以 root 登录的机器，单独建一个低权限用户来跑服务。
-- 在远程或共享机器上安装任何软件前先征得程林同意，并列出下载来源、版本和 SHA-256。
+按普通用户权限部署，远程安装前先确认；规则见 `templates/project/guides/blockers-and-safety.md`。
 
 ## 远端发布
 

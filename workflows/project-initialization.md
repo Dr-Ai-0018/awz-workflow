@@ -17,7 +17,7 @@
 2. `-Force` / `--force` 不能绕过 `New` 模式，只能与显式 `Existing` 模式组合使用。
 3. `Existing` 模式默认保留已有文件，只补充缺失基线；force 只刷新 AWZ 管理的本地指导文件。
 4. 已有项目的 `.gitignore`、`.env.example`、`README.md`、`LICENSE` 永远视为项目自有文件，即使指定 force 也不能覆盖。
-5. `docs/references/README.md`、`docs/agent-room/status.md`、`docs/agent-room/guides/collaboration.md`、`docs/agent-room/decisions/decisions.md` 与 `docs/plans/idea-pool.md` 是项目持续维护的本地上下文，即使指定 force 也只能在缺失时创建，不能用空模板覆盖。
+5. `docs/references/README.md`、`docs/agent-room/status.md`、`docs/agent-room/guides/collaboration.md` 与 `docs/agent-room/guides/frontend.md` 是项目持续维护的本地上下文，即使指定 force 也只能在缺失时创建，不能用空模板覆盖。
 6. `Existing` 模式不能指向不存在的目录，避免把参数写错后静默创建成新项目。
 7. 所有模板、目标类型、模式和 `git` 前置条件必须在首次写入前完成校验。
 8. 执行已有项目模式前必须先跑 DryRun，并 review 将写入、跳过或覆盖的清单。
@@ -65,7 +65,7 @@ scripts\init-project.bat -TargetPath "E:\Project\Example" -ProjectName "Example"
 
 注意：`AGENTS.md` 和 `CLAUDE.md` 会生成在项目根目录，方便本地 Agent 读取，但默认不进 git。
 
-初始化只负责生成安全占位和本地规则，不替项目猜环境或业务事实。Agent 第一次进入真实构建时，按 `workflows/agent-onboarding.md` 执行“探测 → 必要沉淀 → 主 checklist → 实现”；环境事实写入 references，当前主线与 checklist 指针写入 status。
+初始化只负责生成安全占位和本地规则，不替项目猜环境或业务事实。Agent 第一次进入真实构建时，按项目内 `docs/agent-room/onboarding.md` 执行“探测 → 必要沉淀 → 主 checklist → 实现”；环境事实写入 references，当前主线与 checklist 指针写入 status。
 
 `.awz/references.json` 只声明项目使用哪些 reference id，不保存本机参考库绝对路径。初始化器不会创建外部参考库、修改机器级配置、联网或 clone；参考库生命周期使用独立 `reference` 命令，详见 `workflows/reference-library.md`。
 
@@ -92,31 +92,7 @@ temp/
 
 ## 工具检测
 
-检测只决定“怎么执行已有项目”，不自动制造不需要的工程文件。
-
-默认不生成：
-
-- `pyproject.toml`
-- `package.json`
-- `docker-compose.yml`
-- GitHub Actions
-- Cloudflare Pages 配置
-
-只有在项目真实使用对应技术栈、用户明确要求、或规模已经需要时，才生成这些文件。
-
-Python：
-
-1. 优先使用 `uv`。
-2. 不可用时回退到 `python -m venv`。
-3. 部署文档保留 `venv` 兼容路径。
-4. 只有项目确实是 Python 包、Python 服务或需要依赖锁定时，才生成 `pyproject.toml`。
-
-Node：
-
-1. 优先使用 `pnpm`。
-2. 不可用时回退到 `npm`。
-3. 部署文档保留 `npm` 兼容路径。
-4. 只有项目确实需要 Node 工具链、前端工程或构建脚本时，才生成 `package.json`。
+检测只决定“怎么执行已有项目”，不自动制造 `pyproject.toml`、`package.json`、Docker、CI 或部署配置；工具默认值见 `templates/project/guides/code-architecture.md`。
 
 ## DryRun
 
@@ -217,8 +193,8 @@ tests/
 4. 确认 `.env.example` 能被 git 看到。
 5. 确认 `.awz/references.json` 能被 git 看到，且已有项目中的同名文件不会被 force 覆盖。
 6. 确认 `docs/agent-room/status.md` 已生成。
-7. 确认 `docs/README.md`、`docs/references/README.md`、`temp/README.md`、agent onboarding、分层 guides（含 planning）、review/release/handoff/decision/checklist 模板、决策日志与想法池已生成到 ignored 本地工作区。
+7. 确认 `docs/README.md`、`docs/references/README.md`、`temp/README.md`、agent onboarding、分层 guides 和 review/release/handoff/decision 模板已生成到 ignored 本地工作区。
 8. 运行最小可用 smoke command。
 9. 总结已经生成什么，以及哪些东西是故意没生成。
 
-详见 `workflows/verification-baseline.md`。
+验证分级与停止规则见 `templates/project/guides/verification.md`。初始化器、smoke 的输出放本仓库 `temp/smoke-<timestamp>/` 或 `temp/dryrun-<timestamp>/`。guarded cleanup helper 或其调用方变化时，先跑 `smoke-safety.ps1` / `smoke-safety.sh`，再跑实际受影响的 smoke；helper 必须保留拒绝空路径、根目录、用户目录、仓库根、越界和错误目录身份的负向测试。

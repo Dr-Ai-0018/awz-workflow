@@ -6,16 +6,13 @@
 
 ## [Unreleased]
 
-### Added
-
-- 规划工作流 `workflows/planning.md`：主清单 + 阶段子清单、四层滚动时间线、想法池、两档决策记录、骨架链路优先与首轮实测顺序；初始化项目同步生成 planning guide、主 checklist 模板、决策日志与想法池，后两者属于项目自有文件，force 不覆盖。
-- 代码架构基线新增配置自检与状态驱动控制面、数据缺失值契约和务实防御；前端基线新增第三方依赖安全分级例外。
-- 评审工作流新增“实测后再定”分区与评审转述格式；协作工作流新增开工前设计评审关卡；VPS 工作流新增最小权限。
-
 ### Changed
 
-- Agent 可按 logical change 自主 commit，push、打 tag 与改动远端分支须程林明确要求；公开文档不写内网地址、主机名和机器代号。
-- 需求沉淀补充协同设计偏好、公开/私有隔离（可选 `docs/` 内本地 git 与公开 `design/`）、第三方工具准入和按热路径分层选语言。
+- 规则文档收敛为单一来源：通用开发规则只在 `templates/project/guides/` 维护，AWZ 自身也照此执行；删除重复的 `style/` 与 `workflows/` 中的验证、协作、review、room ledger、规划文档，`workflows/` 只保留 AWZ 自身的工具流程。
+- `requirements/awz-workflow-v0.1.md` 改写为 `requirements/design-principles.md`，只保留定位、规则文档写法、协作观、公开与私有和例外机制。
+- 项目 `AGENTS.md`、onboarding 和 guides 去重瘦身：硬规则只在 `AGENTS.md`，启动流程与规划只在 onboarding，目录职责只在 `docs/README.md`。
+- 从其他项目讨论中提炼的规范压缩为通用原则：自主 commit、push/tag 须明确授权；公开与私有隔离；先打通最小完整链路；便宜的保护先做、推测性加固看证据；缺失值不补零；最小权限与外部工具核验；一份主 checklist 滚动细化；评审按问题层转述。
+- 发布包不再包含 `style/`。
 
 ## [0.3.0] - 2026-09-11
 

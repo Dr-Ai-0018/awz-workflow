@@ -68,7 +68,6 @@ $releasePaths = @(
     "LICENSE",
     "README.md",
     "requirements",
-    "style",
     "workflows",
     "templates",
     "scripts"

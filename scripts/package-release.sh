@@ -72,7 +72,7 @@ cleanup_tar() {
 }
 trap cleanup_tar EXIT
 
-release_paths=(VERSION CHANGELOG.md LICENSE README.md requirements style workflows templates scripts)
+release_paths=(VERSION CHANGELOG.md LICENSE README.md requirements workflows templates scripts)
 for path in "${release_paths[@]}"; do
     git -C "$root" cat-file -e "HEAD:$path" || die "Release source is missing from HEAD: $path"
 done
