@@ -1302,7 +1302,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     check_update = subparsers.add_parser("check-update", help="Compare a reference repository with its origin without changing it.")
     check_update.add_argument("--id", required=True)
-    check_update.add_argument("--remote", action="store_true", help="Query origin with git ls-remote (read-only).")
+    check_update.add_argument("--remote", action="store_true", help="Contact origin (git ls-remote, then fetch into refs/awz/check-update/<id>); worktree, branch and catalog stay unchanged.")
     add_contract_options(check_update)
     check_update.set_defaults(handler=command_check_update)
 

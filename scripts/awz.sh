@@ -207,6 +207,8 @@ reference_check_update() {
     local reference_id
     [[ -n "${python_cmd:-}" ]] || python_cmd=$(choose_python)
     section '检查 Reference 更新'
+    printf '%s
+' '会联网访问 origin，并把远端提交取到检查专用 ref；不改工作树、catalog 或当前分支。'
     read -r -p 'Reference id（B 返回，Q 退出）: ' reference_id
     case "${reference_id,,}" in b) return 0 ;; q) return 10 ;; esac
     [[ -n "$reference_id" ]] || { printf '%s\n' 'Reference id 不能为空。'; return 0; }
@@ -231,7 +233,7 @@ for warning in result.get("warnings") or []:
     print("WARN  {}".format(warning))
 for blocker in result.get("blockedBy") or []:
     print("BLOCK {}".format(blocker))
-print("本页只读；不会执行 update。")
+print("已联网检查 origin，远端提交只取到检查专用 ref；工作树、catalog 与当前分支未改，不会执行 update。")
 '
     fi
     if wait_back_or_exit; then return 0; else return $?; fi
@@ -515,7 +517,7 @@ reference_browser() {
             '  3. 查看项目 mapping  查看用途、required 与 unresolved 状态' \
             '  4. 配置 Reference root  DryRun 预览后按 planHash 应用' \
             '  5. 项目 mapping lifecycle  map、unmap 与 context 受控写入' \
-            '  6. 检查 Reference 更新  只读查询 origin，不执行 update' \
+            '  6. 检查 Reference 更新  联网检查 origin，不执行 update' \
             '  7. 应用 Reference 更新  DryRun 后仅允许 fast-forward' \
             '  8. 登记生命周期  取消登记、移入 trash 或恢复' \
             '  B. 返回控制中心' \

@@ -226,6 +226,7 @@ function Invoke-InitializationWizard {
         ) -AllowBack -SelectedValue ([string]$d["refresh"])
     }
 
+    $applying = $false
     try {
         # A mode chosen on the home menu skips the mode page; back from the target still reaches it.
         if ($InitialMode -and -not $draft.ContainsKey("mode")) { $draft["mode"] = $InitialMode }
@@ -255,7 +256,7 @@ function Invoke-InitializationWizard {
             $params = New-InitParams -Target $target -Project $project -LicenseOwner $licenseOwner -SelectedMode $selectedMode -Refresh $refresh
             Show-AwzTuiFrame -Title "正在生成变更计划" -Subtitle "只读检查，不会创建或修改文件" -Content @("", "                 ◇  ANALYZING TARGET", "", "                 检查目录、模板与 Git 前置条件…") -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行" -Footer "请稍候"
             $preview = @(& $InitializerPath @params -DryRun *>&1 | ForEach-Object { $_.ToString() })
-            $logResult = Show-AwzTuiLog -Title "DryRun 检查完成" -Subtitle "以下是将要发生的全部变更" -Lines $preview -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行"
+            $logResult = Show-AwzTuiLog -Title "DryRun 检查完成" -Subtitle "以下是初始化器的原始 DryRun 输出" -Lines $preview -Step "01  模式   ───   02  信息   ───   03 [预览]  ───   04  执行"
             if ($logResult -eq "__AWZ_EXIT__") { return }
             if ($logResult -eq "__AWZ_BACK__") { $stage = $lastInputStage; continue }
             $apply = Show-AwzTuiPreview -PreviewLines $preview -Target $target -Project $project -SelectedMode $selectedMode -Refresh $refresh
@@ -269,8 +270,10 @@ function Invoke-InitializationWizard {
             }
 
             Show-AwzTuiFrame -Title "正在应用" -Subtitle "底层初始化器正在执行已预览的计划" -Content @("", "                 ◆  APPLYING BASELINE", "", "                 写入模板并验证 Git 状态…") -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]" -Footer "请勿关闭终端"
+            $applying = $true
             $applyOutput = @(& $InitializerPath @params *>&1 | ForEach-Object { $_.ToString() })
-            $applyLogResult = Show-AwzTuiLog -Title "初始化已执行" -Subtitle "以下是本次实际写入与创建的结果" -Lines $applyOutput -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]"
+            $applying = $false
+            $applyLogResult = Show-AwzTuiLog -Title "初始化已执行" -Subtitle "以下是初始化器的原始输出" -Lines $applyOutput -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [执行]"
             if ($applyLogResult -eq "__AWZ_EXIT__") { return }
             $gitStatus = @()
             if (Test-Path -LiteralPath (Join-Path $target ".git")) {
@@ -293,6 +296,12 @@ function Invoke-InitializationWizard {
     }
     catch {
         $message = $_.Exception.Message
+        if ($applying) {
+            # A failure during apply may leave partial writes; never claim nothing changed.
+            Show-AwzTuiFrame -Title "初始化结果未知" -Subtitle "执行阶段出错，可能已部分写入" -Content @("✕ $message", "", "目标   $target", "请先检查目标目录与 git status，再决定是否重新 DryRun。", "不要直接重试 apply。") -Step "01  模式   ───   02  信息   ───   03  预览   ───   04 [未知]" -Footer "按 Enter 返回终端"
+            Read-Host "按 Enter 返回终端" | Out-Null
+            return
+        }
         Show-AwzTuiFrame -Title "操作未执行" -Subtitle "安全检查或初始化过程返回错误" -Content @("✕ $message", "", "没有通过预览的计划不会进入执行阶段。", "请检查目标路径或改用 Existing 模式。") -Step "01  模式   ───   02  信息   ───   03 [阻止]  ───   04  执行" -Footer "按 Enter 返回终端"
         Read-Host "按 Enter 返回终端" | Out-Null
     }
@@ -616,7 +625,7 @@ function Invoke-ReferenceAdd {
 function Invoke-ReferenceCheckUpdate {
     param([string]$ReferenceCli)
 
-    $referenceId = Read-AwzTuiText -Title "检查 Reference 更新" -Label "Reference id" -Hint "只查询 origin；不会修改工作树、catalog 或当前分支" -Step "HOME  ───  REFERENCE  ───  [CHECK UPDATE]" -Required -AllowBack -ExitOnQuit
+    $referenceId = Read-AwzTuiText -Title "检查 Reference 更新" -Label "Reference id" -Hint "会联网访问 origin，并把远端提交取到检查专用 ref；不改工作树、catalog 或当前分支" -Step "HOME  ───  REFERENCE  ───  [CHECK UPDATE]" -Required -AllowBack -ExitOnQuit
     if ($referenceId -eq "__AWZ_EXIT__") { return "exit" }
     if ($referenceId -eq "__AWZ_BACK__") { return "back" }
     try {
@@ -633,11 +642,11 @@ function Invoke-ReferenceCheckUpdate {
         $content.Add("")
         foreach ($warning in @($result.warnings)) { $content.Add("WARN  $warning") }
         foreach ($blocker in @($result.blockedBy)) { $content.Add("BLOCK $blocker") }
-        $subtitle = if ($result.exitCode -eq 0) { "origin 查询完成；本页不会 apply" } else { "发现更新风险；没有执行写入" }
+        $subtitle = if ($result.exitCode -eq 0) { "已联网检查 origin；工作树、catalog 与当前分支未改，本页不会 apply" } else { "发现更新风险；工作树、catalog 与当前分支未改" }
         return Show-AwzReadOnlyPage -Title "Reference 更新检查" -Subtitle $subtitle -Content $content.ToArray() -Step "HOME  ───  REFERENCE  ───  [CHECK UPDATE]"
     }
     catch {
-        return Show-AwzReadOnlyPage -Title "Reference 更新检查失败" -Subtitle "没有修改本地仓库" -Content @("✕ $($_.Exception.Message)", "", "请确认 remote 可访问后重试；本页不会执行 update。") -Step "HOME  ───  [CHECK UPDATE ERROR]"
+        return Show-AwzReadOnlyPage -Title "Reference 更新检查失败" -Subtitle "工作树、catalog 与当前分支未改" -Content @("✕ $($_.Exception.Message)", "", "请确认 remote 可访问后重试；本页不会执行 update。") -Step "HOME  ───  [CHECK UPDATE ERROR]"
     }
 }
 
@@ -978,7 +987,7 @@ function Invoke-ReferenceBrowser {
             [pscustomobject]@{ Label = "查看项目 mapping"; Description = "查看项目映射、用途、required 与 unresolved 状态"; Value = "mapping" },
             [pscustomobject]@{ Label = "配置 Reference root"; Description = "DryRun 预览后按 planHash 写入机器级配置"; Value = "configure" },
             [pscustomobject]@{ Label = "项目 mapping lifecycle"; Description = "map、unmap 与 context 的受控写入"; Value = "project-actions" },
-            [pscustomobject]@{ Label = "检查 Reference 更新"; Description = "只读查询 origin；dirty/diverged 状态明确阻止 update"; Value = "check-update" },
+            [pscustomobject]@{ Label = "检查 Reference 更新"; Description = "联网检查 origin，只更新检查专用 ref；dirty/diverged 明确阻止 update"; Value = "check-update" },
             [pscustomobject]@{ Label = "应用 Reference 更新"; Description = "DryRun 后仅允许 fast-forward，并记录 transaction"; Value = "update" },
             [pscustomobject]@{ Label = "登记生命周期"; Description = "取消登记、移入 trash 或恢复；映射占用/冲突时阻止"; Value = "removal" }
         ) -AllowBack

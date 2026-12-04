@@ -30,6 +30,12 @@ POSIX TUI 应在 Ubuntu、Linux 或 Windows Terminal 的 WSL profile 内运行�
 
 `awz.bat` 只选择 `pwsh` 或 Windows PowerShell，并把参数转交给 `awz.ps1`。`awz.ps1` 与 `awz.sh` 负责交互；真实初始化、Reference 数据读取和 refresh 扫描仍分别由对应底层脚本完成。
 
+## 平台范围
+
+会话状态（SessionState、requestId/作用域校验、active plan）、adapter 契约校验和单级返回的表单草稿只在 Windows `awz.ps1` 实现。POSIX `awz.sh` 保持 `v0.3.0` 的交互行为；DryRun、planHash、确认词和 transaction 由共享核心执行，两端安全边界一致，但 POSIX 没有上述会话层保护。POSIX 对齐与真实 PTY 验收一起做，不把 Windows 证据当作跨平台完成。
+
+## Windows 实现分层
+
 Windows 的阶段面板、中文宽度计算、编号选择与预览呈现集中在 `scripts/lib/AwzTui.psm1`；`awz.ps1` 只保留流程编排与底层初始化器调用，避免继续膨胀成单文件应用。
 
 Windows 的 Reference/refresh JSON 调用统一经过 `scripts/lib/AwzCore.psm1`：只执行固定脚本和允许的动作/参数，使用参数数组；refresh 只允许目标目录 DryRun。返回结果须通过 schemaVersion、operation、dryRun、进程与 JSON exitCode 一致性、blocker 数组和 transaction 状态/计数校验。非法 JSON 或不可信契约进入错误路径，不能据此宣称写入成功。Reference planHash 原值传递，不在 TUI 中重算。
@@ -93,6 +99,7 @@ POSIX `awz.sh` 已对齐五项主菜单、Reference 全局列表/详情、项目
 - TUI 不直接复制模板、创建目录或运行 `git init`。
 - TUI 不直接读取或拼接 catalog 文件；只消费 Reference Library 的结构化 JSON。
 - Reference 与 Doctor 页面不得写配置、catalog、mapping 或 repo；refresh 检查不得 apply 或生成 manifest。
+- check-update 会联网访问 origin，并把远端提交取到检查专用 ref `refs/awz/check-update/<id>`；不改工作树、catalog 或当前分支，界面不得把它说成零写入。
 - update 只允许 fast-forward；dirty、detached、diverged 或 DryRun 后状态变化时必须拒绝执行。
 - unregister 保留 clone；trash 保留 repo（包括 dirty 修改）和恢复 manifest；restore 不得覆盖任何既有目标。
 - 永久 purge 未完成独立 review 前，TUI 不提供等价入口或手工删除捷径。
