@@ -47,7 +47,7 @@
 feature 完成、root cause 确认、关键决策落定、实验结束、换 Agent/会话或切换阶段时收口，不按 token 数触发：
 
 1. 核对真实代码、配置、Git 和验证结果；
-2. 更新 `status.md`：阶段、已验证事实、有效状态、未解决项、下一步和恢复入口；
+2. 更新 `status.md`：阶段、有效状态、未解决项、下一步和恢复入口；已完成项和验证结果写在主 checklist 对应 item 下，不在 status 重复；
 3. 只有职责命中时才写 decision、handoff、ledger 或 references。
 
 新会话按 `AGENTS.md` → `README.md` → `status.md` → status 指向的材料 → 当前任务 guide 恢复，不遍历旧聊天。交接时在本项目目录开新会话，prompt 只写阅读顺序、当前阶段和规矩。低风险小改不必制造收口文档。
