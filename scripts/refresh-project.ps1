@@ -5,6 +5,8 @@ if (-not (Test-Path -LiteralPath $core -PathType Leaf)) {
     throw "AWZ refresh core not found: $core"
 }
 
+# Windows PowerShell 5.1 turns redirected native stderr into terminating errors under Stop; the core's exit code is the result.
+$ErrorActionPreference = "Continue"
 $python = Get-Command python -ErrorAction SilentlyContinue
 if ($python) {
     & $python.Source $core @args
