@@ -12,6 +12,15 @@
 - Windows JSON 调用绑定会话请求与作用域：项目/root 或参数变化后旧计划失效；Reference/configure apply 在 dispatch 前消费计划，取消、blocker、重复提交和晚到旧结果不能绕过会话检查，失败后须重新 DryRun。
 - Windows 控制中心菜单返回后回到上次选择所在页并标记；Reference 新增、配置、映射与登记生命周期表单改为单级返回，预览页 B 回到最后一个字段并保留已输入内容，不同动作的 id 不互相预填。
 - Windows 初始化向导与 Reference update 并入同一套表单草稿：已有项目的预览与高风险确认返回策略页，策略页支持 B 返回；update 预览返回 id 输入并保留原值。
+- 规则文档收敛为单一来源：通用开发规则只在 `templates/project/guides/` 维护，AWZ 自身也照此执行；删除重复的 `style/` 与 `workflows/` 中的验证、协作、review、room ledger、规划文档，`workflows/` 只保留 AWZ 自身的工具流程。
+- `requirements/awz-workflow-v0.1.md` 改写为 `requirements/design-principles.md`，只保留定位、规则文档写法、协作观、公开与私有和例外机制。
+- 项目 `AGENTS.md`、onboarding 和 guides 去重瘦身：硬规则只在 `AGENTS.md`，启动流程与规划只在 onboarding，目录职责只在 `docs/README.md`。
+- 从其他项目讨论中提炼的规范压缩为通用原则：自主 commit、push/tag 须明确授权；公开与私有隔离；先打通最小完整链路；便宜的保护先做、推测性加固看证据；缺失值不补零；最小权限与外部工具核验；一份主 checklist 滚动细化；评审按问题层转述。
+- 发布包不再包含 `style/`。
+
+### Fixed
+
+- refresh 比较受管模板前统一 CRLF/LF：只有换行不同的文件判为 unchanged/adopt，不再误报 update 或让无 manifest 的项目整体冲突；旧版按原始字节记录的 manifest 仍能正确比对。
 
 ## [0.3.0] - 2026-09-11
 

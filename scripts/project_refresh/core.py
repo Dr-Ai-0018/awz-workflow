@@ -55,6 +55,29 @@ def sha256_bytes(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def normalize_line_endings(content: bytes) -> bytes:
+    """Fold CRLF to LF so checkout-dependent line endings do not count as edits."""
+    return content.replace(b"\r\n", b"\n")
+
+
+def content_sha256(content: bytes) -> str:
+    """Hash recorded and compared for managed files: SHA-256 of LF-normalized bytes."""
+    return sha256_bytes(normalize_line_endings(content))
+
+
+def baseline_matches(baseline_hash: Optional[str], content: bytes) -> bool:
+    """Match a manifest baseline against content, ignoring line-ending style.
+
+    Manifests written before normalization recorded raw-byte hashes, which may
+    be CRLF or LF depending on the AWZ checkout, so accept every EOL rendering.
+    """
+    if not baseline_hash:
+        return False
+    normalized = normalize_line_endings(content)
+    candidates = (normalized, content, normalized.replace(b"\n", b"\r\n"))
+    return any(sha256_bytes(candidate) == baseline_hash for candidate in candidates)
+
+
 def require_safe_roots(workflow_root: Path, target: Path) -> Tuple[Path, Path, Path]:
     try:
         workflow = workflow_root.resolve(strict=True)
@@ -169,10 +192,10 @@ def scan_refresh(workflow_root: Path, target: Path) -> Dict[str, Any]:
         if not source.is_file():
             raise ReferenceLibraryError(f"Managed template source is missing: {managed.source}")
         desired_content = source.read_bytes()
-        desired_hash = sha256_bytes(desired_content)
+        desired_hash = content_sha256(desired_content)
         unsafe_destination = destination.exists() and (destination.is_symlink() or not destination.is_file())
         current_content = destination.read_bytes() if destination.is_file() and not destination.is_symlink() else None
-        current_hash = sha256_bytes(current_content) if current_content is not None else None
+        current_hash = content_sha256(current_content) if current_content is not None else None
         prior = prior_entries.get(managed.destination)
         baseline_hash = str(prior.get("appliedSha256")) if isinstance(prior, dict) else None
 
@@ -182,8 +205,8 @@ def scan_refresh(workflow_root: Path, target: Path) -> Dict[str, Any]:
         elif current_content is None:
             classification = "create"
         elif current_hash == desired_hash:
-            classification = "unchanged" if baseline_hash == desired_hash else "adopt"
-        elif baseline_hash and current_hash == baseline_hash:
+            classification = "unchanged" if baseline_matches(baseline_hash, desired_content) else "adopt"
+        elif baseline_matches(baseline_hash, current_content):
             classification = "update"
         else:
             classification = "conflict"

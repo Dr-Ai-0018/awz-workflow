@@ -1,6 +1,6 @@
 # Agent 协作配置
 
-本文件由项目维护，用来选择当前协作策略。不要按模型品牌预设职责；先看实际参与的 Agent、model、harness、工具权限和已验证能力，再分配 owner。参与者变化时可以切换策略，但必须同步 `status.md`。
+本文件由项目维护：选择当前协作策略并填写参与者。不按模型品牌预设职责；先看实际参与的 Agent、harness、工具权限和已验证能力，再分配 owner。参与者变化时切换策略，并同步 `status.md`。
 
 ## 当前配置
 
@@ -14,43 +14,33 @@
 ## [ ] 单 Agent
 
 - Agent / model / harness：`[]`
-- 任务范围：`[全流程负责]`
 
-单 Agent 默认完成理解、设计、实现、验证和交接，不因只有一个 Agent 就降低验收标准。如果环境支持调节思考深度，可按任务切换：检索、格式化和明确小改用浅；普通实现与 review 用中；架构、高风险变更、复杂 root-cause 和不可逆决策用深。以足够解决问题为准，不机械拉满。
+全流程负责，不因只有一个 Agent 降低验收标准。能调思考深度时：检索和明确小改用浅，普通实现和 review 用中，架构、高风险变更和不可逆决策用深。
 
 ## [ ] 双 Agent
 
-- Agent A：`[]`；优势与 owner：`[]`
-- Agent B：`[]`；优势与 owner：`[]`
+- Agent A：`[]`；owner：`[]`
+- Agent B：`[]`；owner：`[]`
 - 协作形态：`[实现 + review / backend + frontend / 调研 + 落地 / 其他]`
 
-按能力互补和任务边界分工，不按模型名称分工。示例：当组合确实是 Codex + Claude Code 时，可以让 Codex 偏复杂逻辑、backend/API、高风险 debug 与正确性验证；Claude Code 偏工具串联、浏览器/UI、frontend 和第二视角。能力证据与当前工具状态优先于这个示例。
+按能力互补和任务边界分工，不按模型名称分工。
 
 ## [ ] 三 Agent
 
-- Agent A：`[]`；角色：`[]`
-- Agent B：`[]`；角色：`[]`
-- Agent C：`[]`；角色：`[]`
-- 协作形态：`[主导 + 实现 + 独立 review / backend + frontend + integration / 调研 + 实现 + 验证 / 其他]`
+- Agent A：`[]`；Agent B：`[]`；Agent C：`[]`；各自角色：`[]`
+- 协作形态：`[主导 + 实现 + 独立 review / backend + frontend + integration / 调研 + 实现 + 验证]`
 
-三者必须形成互补闭环，不能只是把同一任务复制三遍。明确谁收敛方案、谁拥有实现范围、谁做独立验证。
+形成闭环，不把同一任务复制三份：明确谁收敛方案、谁拥有实现、谁做独立验证。
 
 ## [ ] 四个及以上 Agent
 
-- Lead / coordinator：`[]`
-- Domain owners：`[]`
-- Independent verifier：`[]`
-- 并发上限与合并门槛：`[]`
+- Lead / coordinator：`[]`；Domain owners：`[]`；Independent verifier：`[]`；并发上限：`[]`
 
-采用主次分明的团队拓扑：一名 lead 维护目标、contract 和合并顺序；其余按模块或职责拥有切片；至少一名 verifier 不参与被审改动。不要让所有 Agent 通读全部材料或同时编辑同一范围。
+一名 lead 维护目标、contract 和合并顺序；其余按模块拥有切片；至少一名 verifier 不参与被审改动。不让所有 Agent 通读全部材料或同时编辑同一范围。
 
-## 动态切换
+## 规则
 
-Agent 加入、退出、能力受限或任务阶段变化时：
-
-1. 更新本文件的 Agent 数量和激活模式；
-2. 在 `status.md` 更新 owner、状态、依赖和等待事项；
-3. 释放旧 owner，必要时写 handoff；
-4. 已完成验证不重复做，未覆盖风险明确转交。
-
-`room.ndjson` 只能通过 `room-ledger.py` 追加；重要结论要提升到代码、README、正式文档、ADR、issue 或 PR。
+- 每个切片只有一个 owner；`status.md` 的 owner 状态用 `editing`、`waiting`、`reviewing`、`done`，越界先交接，完成后释放。
+- Agent 变化时：更新本文件和 status 的 owner，写清已完成验证、未覆盖风险和接收方；已有可靠证据的工作不重做。增加 Agent 不扩大已有授权。
+- 与用户设计时：先讲机制和默认前提，再给规则；不成熟的想法也摆出来；用户没听懂就换例子或小图；用户说“还在想”就停下等，不擅自压成二选一。
+- 开工前可以把设计送外部 Agent 盲审一次，只找阻塞项和内部矛盾，不推翻已拍板的决定。

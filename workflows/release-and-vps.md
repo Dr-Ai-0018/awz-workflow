@@ -96,7 +96,6 @@ awz-workflow-v0.3.0/
 ├─ LICENSE
 ├─ README.md
 ├─ requirements/
-├─ style/
 ├─ workflows/
 ├─ scripts/
 │  ├─ awz.bat
@@ -210,6 +209,10 @@ git status --ignored --short AGENTS.md CLAUDE.md docs temp
 预期：`.env.example`、`.gitignore`、`.awz/references.json`、`README.md`、`LICENSE` 可以被 git 看到；`AGENTS.md`、`CLAUDE.md`、`docs/`、`temp/` 显示为 ignored，不参与提交。
 
 业务项目是否添加 `pyproject.toml`、`package.json`、Docker、CI、部署配置，仍由项目技术栈与规模决定，不由初始化器代替决策。
+
+## 最小权限
+
+按普通用户权限部署，远程安装前先确认；规则见 `templates/project/guides/blockers-and-safety.md`。
 
 ## 远端发布
 

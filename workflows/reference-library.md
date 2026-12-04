@@ -159,7 +159,7 @@ bash scripts/smoke-reference-library.sh
 bash scripts/smoke-init-project.sh
 ```
 
-smoke 使用隔离配置目录和本地 Git fixture，不依赖公网，也不能修改真实参考库。
+smoke 使用隔离的 `AWZ_CONFIG_DIR` 和本地 Git fixture，不依赖公网，也不能修改真实参考库。参考库不可用时不能破坏核心项目初始化。
 
 模块级离线测试：
 

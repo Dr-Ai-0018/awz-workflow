@@ -50,32 +50,20 @@ AWZ Workflow 把开发过程看成一个轻量但有纪律的循环：
 
 ## 阶段收口
 
-AWZ 的 checkpoint 是轻量的信息收口约定，不监测 token，不介入 Codex、Claude Code、OpenCode 等 Harness 的上下文压缩。feature 完成、root cause 确认、关键决策落定、实验结束、换 Agent/会话或切换阶段时，先以真实代码、Git 和验证结果更新 `docs/agent-room/status.md`；decision、handoff、ledger 与 references 只在各自职责命中时更新。新会话从短入口和 status 指针恢复，不默认重读全部旧聊天。详细规则见 [Agent Onboarding 工作流](workflows/agent-onboarding.md)。
+AWZ 的 checkpoint 是轻量的信息收口约定，不监测 token，不介入 Codex、Claude Code、OpenCode 等 Harness 的上下文压缩。feature 完成、root cause 确认、关键决策落定、实验结束、换 Agent/会话或切换阶段时，先以真实代码、Git 和验证结果更新 `docs/agent-room/status.md`；decision、handoff、ledger 与 references 只在各自职责命中时更新。新会话从短入口和 status 指针恢复，不默认重读全部旧聊天。详细规则见 [项目 onboarding 模板](templates/project/agent-onboarding.md)。
 
 ## 仓库结构
 
 ```text
 .
 ├─ requirements/
-│  └─ awz-workflow-v0.1.md
-├─ workflows/
-│  ├─ agent-collaboration.md
-│  ├─ room-ledger.md
+│  └─ design-principles.md
+├─ workflows/              # 只放 AWZ 自身的工具流程
 │  ├─ agent-onboarding.md
 │  ├─ project-initialization.md
 │  ├─ reference-library.md
-│  ├─ review-and-fix.md
 │  ├─ release-and-vps.md
-│  ├─ tui.md
-│  └─ verification-baseline.md
-├─ style/
-│  ├─ code-architecture-baseline.md
-│  ├─ frontend-baseline.md
-│  ├─ frontend/
-│  │  ├─ visual-composition.md
-│  │  ├─ motion-and-interaction.md
-│  │  └─ responsive-and-verification.md
-│  └─ git-style.md
+│  └─ tui.md
 ├─ scripts/
 │  ├─ awz.bat
 │  ├─ awz.ps1
@@ -109,7 +97,7 @@ AWZ 的 checkpoint 是轻量的信息收口约定，不监测 token，不介入 
       ├─ agent-onboarding.md
       ├─ references-layout.md
       ├─ room-ledger.py
-      ├─ guides/
+      ├─ guides/            # 通用规则唯一正本：验证、架构、前端、Git、review、安全、协作
       ├─ agent-status.template.md
       ├─ handoff.template.md
       ├─ decision-record.template.md
