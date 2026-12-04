@@ -6,9 +6,9 @@
 
 ## 当前状态
 
-`v0.1` 历史版本只有 Windows 初始化入口。`v0.2.0` 是第一个正式跨平台初始化 release；`v0.3.0` 在此基础上加入统一控制中心、Reference 可恢复生命周期和安全 refresh。
+`v0.1` 历史版本只有 Windows 初始化入口。`v0.2.0` 是第一个正式跨平台初始化 release；`v0.3.0` 在此基础上加入统一控制中心、Reference 可恢复生命周期和安全 refresh；`v0.4.0` 收敛规则文档，并为 Windows 控制中心加入会话状态与核心结果校验。
 
-当前 `v0.3.0` 基线具备：
+当前 `v0.4.0` 基线具备：
 
 - Windows 终端交互入口是 `scripts/awz.bat` / `scripts/awz.ps1`；
 - Ubuntu/POSIX 终端交互入口是 `scripts/awz.sh`；
@@ -21,7 +21,7 @@
 - Windows 与 POSIX 的 release 打包入口分别是 `package-release.ps1`、`package-release.sh`；
 - Windows PowerShell 与真实 Ubuntu VPS 的 dry-run、真实初始化和解压隔离 smoke 均已验证。
 
-因此，Ubuntu 命令可作为正式 `v0.3.0` 路径使用；后续版本仍必须重跑同一套跨平台 smoke。
+因此，Ubuntu 命令可作为正式 `v0.4.0` 路径使用；后续版本仍必须重跑同一套跨平台 smoke。
 
 ## 正式发布基线
 
@@ -90,7 +90,7 @@ set -euo pipefail
 release 包以源码目录为根，不包含 `.git/`、`temp/`、`docs/`、`dist/`、本机配置或测试残留：
 
 ```text
-awz-workflow-v0.3.0/
+awz-workflow-v0.4.0/
 ├─ VERSION
 ├─ CHANGELOG.md
 ├─ LICENSE
@@ -176,11 +176,11 @@ tag 表示可复现的发布点，不用一个巨型 commit 代替版本边界�
 
 ## VPS 使用路径
 
-`v0.3` release 可用后，VPS 的推荐安装位置是用户目录下的工具目录，而不是随手解到某个业务项目中：
+正式 release 可用后，VPS 的推荐安装位置是用户目录下的工具目录，而不是随手解到某个业务项目中：
 
 ```bash
 mkdir -p "$HOME/tools/awz-workflow"
-tar -xzf awz-workflow-v0.3.0.tar.gz \
+tar -xzf awz-workflow-v0.4.0.tar.gz \
   -C "$HOME/tools/awz-workflow" \
   --strip-components=1
 ```

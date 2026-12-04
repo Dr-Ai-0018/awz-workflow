@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Changed
 
 - Windows 控制中心的 Reference/refresh JSON 调用接入固定 adapter，校验请求身份字段、退出码、计划和事务计数；保留合法非零结果与核心 planHash，拒绝任意脚本、未允许参数及 refresh apply。
@@ -20,7 +22,19 @@
 
 ### Fixed
 
+- Reference 更新检查在 Windows/POSIX 界面与核心帮助中如实说明会联网访问 origin，并把远端提交取到检查专用 ref；不再称为只读。
+- Windows 初始化日志标注为初始化器原始输出；执行阶段出错显示“结果未知、可能已部分写入”，不再显示“操作未执行”。
+- Windows PowerShell 5.1 下 `reference-library.ps1` 与 `refresh-project.ps1` 不再把被 `2>&1` 捕获的核心 stderr 变成 PowerShell 终止错误，调用方能拿到真实退出码。
 - refresh 比较受管模板前统一 CRLF/LF：只有换行不同的文件判为 unchanged/adopt，不再误报 update 或让无 manifest 的项目整体冲突；旧版按原始字节记录的 manifest 仍能正确比对。
+
+### Notes
+
+- 会话状态、adapter 结果校验和单级返回草稿只在 Windows 控制中心；POSIX `awz.sh` 保持 `v0.3.0` 交互行为，DryRun、planHash、确认词和 transaction 仍由共享核心保证。
+
+### Verified
+
+- Windows PowerShell 7 与 5.1：adapter、session、navigation 测试（51/76/41 条断言）与 safety、init、TUI、Reference、refresh smoke 全部通过。
+- Windows 与 Ubuntu 22.04（WSL2 干净 clone）：26 项 Python 测试与 room ledger smoke 通过；Ubuntu 另通过 safety、init、TUI、Reference、refresh smoke。
 
 ## [0.3.0] - 2026-09-11
 
